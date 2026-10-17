@@ -1,7 +1,8 @@
 `timescale 1ns / 1ps
 
 // The expression engine: step memory + Evaluator + the shared Divider and Cordic_Unit.
-// Slots 0-7 hold typed formulas (written by the parser), 8-15 hold built-in programs.
+// Slots 0-6 hold typed formulas (written by the parser), 7 the 3D menu preview's surface and
+// 8-15 the built-in programs.
 // The aux port lets other modes use the divider / CORDIC directly while the evaluator is idle:
 //   aux_op 0 = divide (r0 = a / b), 1-5 = CORDIC mode 0-4 (see Cordic_Unit).
 

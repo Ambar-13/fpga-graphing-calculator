@@ -1,4 +1,5 @@
-# Built-in step lists for slots 8-15 (used by the 3D mode), written as register assignments.
+# Built-in step lists for slots 8-15 (used by the 3D mode), written as register assignments,
+# and slot 7: the surface the 3D menu preview shows.
 # Registers: r0-r3 normalise, r4-r11 two planes, r12-r23 results, r24-r27 third plane,
 # r28-r31 one plane for normalise / solve.
 
@@ -40,8 +41,13 @@ def compile_prog(lines):
     return out
 
 
+PREVIEW = 'sin(x)cos(y)'
+
+
 def compiled():
-    return {slot: compile_prog(lines) for slot, lines in PROGS.items()}
+    progs = {slot: compile_prog(lines) for slot, lines in PROGS.items()}
+    progs[7] = st.parse(PREVIEW)
+    return progs
 
 
 def write(path):

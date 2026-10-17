@@ -16,7 +16,7 @@ the 3D graphing mode.
 | `Draw_Unit.v` | the one drawing unit for the right screen: clear, pixel, line, triangle (depth, clip), rectangle, character, flip |
 | `Picture_Memory.v` | right-screen picture, two copies |
 | `Font_Rom.v` | the one font table, two read ports |
-| `Graph3D.v` | 3D mode: builds surfaces / planes / intersections with the engine, draws each frame (axes with tick marks and the value at each tip), view controls, trace |
+| `Graph3D.v` | 3D mode: builds surfaces / planes / intersections with the engine, draws each frame (axes with tick marks, range box), view controls, trace; `preview` = 1 draws the turning menu preview |
 | `Project3D.v` | turns and projects a point (5-stage pipeline) |
 
 Data files (`font.mem`, `sine.mem`, `palette.mem`, `steps.mem`, `presets.mem`) are made by
@@ -41,7 +41,8 @@ A function key is one token and already includes its `(`.
 ## Slots
 
 0-2 = 2D f1-f3, 3-6 = 3D slots 1-4, 7-8 = complex z1, z2 (typed text only).
-Step memory slots 8-15 hold the built-in programs (`model/progs.py`).
+Step memory slot 7 holds the surface the 3D menu preview shows and slots 8-15 the built-in programs
+(`model/progs.py`); the parser writes slots 0-6 only.
 
 ## Step lists (parser -> engine)
 

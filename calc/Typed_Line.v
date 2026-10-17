@@ -82,7 +82,7 @@ module Typed_Line (
     function [3:0] hue(input [3:0] sl);
         case (sl)
             0: hue = 3;  1: hue = 5;  2: hue = 7;
-            3: hue = 1;  4: hue = 2;  5: hue = 4;  6: hue = 6;
+            3: hue = 2;  4: hue = 7;  5: hue = 9;  6: hue = 8;
             default: hue = 0;
         endcase
     endfunction
