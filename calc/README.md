@@ -16,7 +16,7 @@ the 3D graphing mode.
 | `Draw_Unit.v` | the one drawing unit for the right screen: clear, pixel, line, triangle (depth, clip), rectangle, character, flip |
 | `Picture_Memory.v` | right-screen picture, two copies |
 | `Font_Rom.v` | the one font table, two read ports |
-| `Graph3D.v` | 3D mode: builds surfaces / planes / intersections with the engine, draws each frame (axes with tick marks, range box), view controls, trace; `preview` = 1 draws the turning menu preview |
+| `Graph3D.v` | 3D mode: builds planes, surfaces, quadrics (sphere, cylinder, cone: two sheets) and intersections with the engine, draws each frame (axes with tick marks, range box), view controls, trace; `preview` = 1 draws the turning menu preview |
 | `Project3D.v` | turns and projects a point (5-stage pipeline) |
 
 Data files (`font.mem`, `sine.mem`, `palette.mem`, `steps.mem`, `presets.mem`) are made by
@@ -62,7 +62,8 @@ sqrt abs. `model/steps.py` has a small parser that shows the expected output.
 
 ## 3D controls
 
-Left drag turns the view, right drag pans (one step per 4 pixels), the wheel zooms in steps so the
+Left drag turns the view, right drag slides it along the floor (x and y, one step per 4 pixels; the
+height never pans, so nothing slides off the top or bottom), the wheel zooms in steps so the
 shapes reach +-1, 2, 5, 10, 20, 50 or 100. After a pan or zoom the shapes are worked out again for
 the new range (a few ms). `A1` puts everything back.
 

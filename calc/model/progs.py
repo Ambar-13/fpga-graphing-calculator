@@ -1,7 +1,7 @@
 # Built-in step lists for slots 8-15 (used by the 3D mode), written as register assignments,
 # and slot 7: the surface the 3D menu preview shows.
 # Registers: r0-r3 normalise, r4-r11 two planes, r12-r23 results, r24-r27 third plane,
-# r28-r31 one plane for normalise / solve.
+# r28-r31 one plane for normalise / solve, r48-r51 the roots of a quadratic.
 
 import steps as st
 
@@ -11,8 +11,10 @@ PROGS = {
     # 9: plane r28 x + r29 y + r30 z = r31, scaled so (r28, r29, r30) has length 1
     9: [('r3', 'sqrt(r28*r28+r29*r29+r30*r30)'), ('r28', 'r28/r3'), ('r29', 'r29/r3'),
         ('r30', 'r30/r3'), ('r31', 'r31/r3')],
-    # 10: solve r28 x + r29 y + r30 s = r31 for s
-    10: [('r3', '(r31-r28*x-r29*y)/r30')],
+    # 10: a x^2 + b x + c = 0 with (a, b, c) = (x, y, z): the two roots (r49, r50) and the middle
+    # (r51, where they meet); then solve r28 x + r29 y + r30 s = r31 for s (the program's result)
+    10: [('r48', 'sqrt(y*y-4*x*z)'), ('r49', '(r48-y)/(2*x)'), ('r50', '(0-y-r48)/(2*x)'),
+         ('r51', '(0-y)/(2*x)'), ('r3', '(r31-r28*x-r29*y)/r30')],
     # 11: two planes (r4-r7, r8-r11): u = n1 x n2 (r12-r14), |u|^2 (r15), n1.n2 (r16)
     11: [('r12', 'r5*r10-r6*r9'), ('r13', 'r6*r8-r4*r10'), ('r14', 'r4*r9-r5*r8'),
          ('r15', 'r12*r12+r13*r13+r14*r14'), ('r16', 'r4*r8+r5*r9+r6*r10')],
