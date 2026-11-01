@@ -6,6 +6,9 @@
 ## Clock signal
 set_property -dict { PACKAGE_PIN W5   IOSTANDARD LVCMOS33 } [get_ports clk]
 create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports clk]
+## the clocks made inside the design from clk: 50 MHz for most of it, 6.25 MHz for the OLEDs
+create_generated_clock -name sclk -source [get_ports clk] -divide_by 2 [get_pins sclk_reg/Q]
+create_generated_clock -name clk6p25m -source [get_ports clk] -divide_by 16 [get_pins clk6p25m_reg/Q]
 
 
 ## Switches
