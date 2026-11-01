@@ -1,10 +1,10 @@
 `timescale 1ns / 1ps
 
+// The PS/2 mouse across both screens: x is 0-191 (left screen 0-95, right 96-191), y is 0-63.
+// Clicks are debounced; btn_event is high for one clock when any button is pressed or let go.
+// It also says whether a screen pixel is part of the cursor, and its colour. Runs at 100 MHz.
 
-//This module assumes x coordinates are in the range 0-191
-//btn_event provides a debounced mouse click signal, which is 1 for one clock cycle after any one of the 3 buttons are pressed or released.
 module Mouse_Cursor (
-
     input clk,
     inout ps2_clk,
     inout ps2_data,
@@ -12,134 +12,102 @@ module Mouse_Cursor (
     output [5:0] pointer_y,
     output [3:0] pointer_z,
 
-    //mouse button inputs
-    output reg left_mouse_btn,
-    output reg middle_mouse_btn,
-    output reg right_mouse_btn,
-    output reg btn_event,
+    output reg left_mouse_btn = 0,
+    output reg middle_mouse_btn = 0,
+    output reg right_mouse_btn = 0,
+    output reg btn_event = 0,
     output mouse_event,
 
-    //drawing the cursor
-    input [7:0] screen_x, 
+    input [7:0] screen_x,
     input [5:0] screen_y,
-    output reg [7:0] is_part_of_cursor,
-    output reg [7:0] cursor_color
+    output reg [7:0] is_part_of_cursor = 0,
+    output reg [7:0] cursor_color = 0
 );
-    wire [11:0] read_x;
-    wire [11:0] read_y;
-    wire raw_left_btn;
-    wire raw_middle_btn;
-    wire raw_right_btn;
-    reg [11:0] setting = 0;
-    reg setmax_x = 0;
-    reg setmax_y = 0;
-    reg [1:0] init_state = 0;
 
-    localparam latency = 2; //2^2 times slower mouse motion
-    //initialize mouse coordinate limits
+    localparam SLOW = 2;                    // the pointer moves 2^2 times slower than the mouse
+    localparam DEBOUNCE = 400000;           // 4 ms
+
+    wire [11:0] read_x, read_y;
+    wire raw_left, raw_middle, raw_right;
+
+    // tell the mouse driver the limits once at the start
+    reg [11:0] setting = 0;
+    reg setmax_x = 0, setmax_y = 0;
+    reg [1:0] init = 0;
     always @ (posedge clk) begin
-        if (init_state == 0) begin
+        if (init == 0) begin
             setmax_x <= 1;
-            setting <= 11'd191 << latency;
-            init_state <= 1;
+            setting <= 12'd191 << SLOW;
+            init <= 1;
         end
-        else if (init_state == 1) begin
+        else if (init == 1) begin
             setmax_x <= 0;
             setmax_y <= 1;
-            setting <= 11'd63 << latency;
-            init_state <= 2 ;
+            setting <= 12'd63 << SLOW;
+            init <= 2;
         end
-        else setmax_x <= 0;
+        else begin
+            setmax_x <= 0;
+            setmax_y <= 0;
+        end
     end
-
-
 
     MouseCtl mouse (
-        .clk(clk), .rst(0), .xpos(read_x), .ypos(read_y),.zpos(pointer_z),
-        .left(raw_left_btn),  .middle(raw_middle_btn), .right(raw_right_btn), .new_event(mouse_event),
-        .value(setting), .setx(0),.sety(0), .setmax_x(setmax_x), .setmax_y(setmax_y), 
-        .ps2_clk(ps2_clk),.ps2_data(ps2_data)
+        .clk(clk), .rst(1'b0), .xpos(read_x), .ypos(read_y), .zpos(pointer_z),
+        .left(raw_left), .middle(raw_middle), .right(raw_right), .new_event(mouse_event),
+        .value(setting), .setx(1'b0), .sety(1'b0), .setmax_x(setmax_x), .setmax_y(setmax_y),
+        .ps2_clk(ps2_clk), .ps2_data(ps2_data)
     );
 
+    assign pointer_x = read_x >> SLOW;
+    assign pointer_y = read_y >> SLOW;
 
-    assign pointer_x = {read_x >> latency}; //slow down by a factor of 4
-    assign pointer_y = {read_y >> latency}; //slow down by a factor of 4
-
-//debounce mouse clicks
-
-reg [20:0] debounce_right_count = 0;
-reg [20:0] debounce_middle_count = 0;
-reg [20:0] debounce_left_count = 0;
-localparam debounce_time = 400000; //4ms
-
-always @ (posedge clk) begin
-    if (debounce_right_count == 0 && raw_right_btn == 1) begin
-        btn_event <= right_mouse_btn ? 0: 1;
-        right_mouse_btn <= 1;
-        debounce_right_count <= debounce_time;
-    end
-    else if (debounce_middle_count == 0 && raw_middle_btn == 1) begin
-        btn_event <= middle_mouse_btn ? 0: 1;
-        middle_mouse_btn <= 1;
-        debounce_middle_count <= debounce_time;
-    end
-    else if (debounce_left_count == 0 && raw_left_btn == 1) begin
-        btn_event <= left_mouse_btn? 0: 1;
-        left_mouse_btn <= 1;
-        debounce_left_count <= debounce_time;
-    end
-    else if (debounce_right_count == 0 && raw_right_btn == 0 && right_mouse_btn == 1)  begin
-        right_mouse_btn <= 0;
-        btn_event <= 1;
-    end
-    else if (debounce_middle_count == 0 && raw_middle_btn == 0 && middle_mouse_btn == 1) begin
-        middle_mouse_btn <= 0;
-        btn_event <= 1;
-    end
-    else if (debounce_left_count == 0 && raw_left_btn == 0 && left_mouse_btn == 1) begin
-        left_mouse_btn <= 0;
-        btn_event <= 1;
-    end
-    else begin
-        debounce_left_count <= debounce_left_count == 0 ? 0 : debounce_left_count - 1;
-        debounce_right_count <= debounce_right_count == 0 ? 0 : debounce_right_count - 1;
-        debounce_middle_count <= debounce_middle_count == 0 ? 0 : debounce_middle_count - 1;
+    // debounce: after a change, a button is not looked at again for 4 ms
+    reg [20:0] wait_l = 0, wait_m = 0, wait_r = 0;
+    always @ (posedge clk) begin
         btn_event <= 0;
-    end
-end
-
-//display cursor
-    
-localparam _ = 2'd0;
-localparam j = 2'd1;
-localparam K = 2'd2;
-
-wire [7:0] cursor_bitmap [4:0];
-assign cursor_bitmap[00] = {_,_,j,j};
-assign cursor_bitmap[01] = {_,j,K,j};
-assign cursor_bitmap[02] = {j,K,K,j};
-assign cursor_bitmap[03] = {j,K,K,j};
-assign cursor_bitmap[04] = {_,_,K,j};
-
-wire [7:0] relative_screen_x = screen_x - pointer_x;
-wire [7:0] relative_screen_y = screen_y - pointer_y;
-reg [1:0] color_id;
-wire btn_pressed = right_mouse_btn | middle_mouse_btn | left_mouse_btn;
-always @ * begin
-    if (4 <= relative_screen_x  || relative_screen_x < 0 ||
-     5 <= relative_screen_y  || relative_screen_y < 0) is_part_of_cursor = 0;
-    else begin
-        color_id = {cursor_bitmap[relative_screen_y][relative_screen_x * 2],
-                cursor_bitmap[relative_screen_y][relative_screen_x * 2 + 1]};
-        if (color_id == _) is_part_of_cursor = 0;
-        else is_part_of_cursor = 1; 
-        
-        if(btn_pressed && color_id == K || !btn_pressed && color_id == j ) cursor_color = 8'hfc;
-        else if(btn_pressed && color_id == j || !btn_pressed && color_id == K) cursor_color = 8'h02;
-        else cursor_color = 8'hxx;
+        if (wait_r == 0 && raw_right && !right_mouse_btn) begin
+            right_mouse_btn <= 1; btn_event <= 1; wait_r <= DEBOUNCE;
+        end
+        else if (wait_m == 0 && raw_middle && !middle_mouse_btn) begin
+            middle_mouse_btn <= 1; btn_event <= 1; wait_m <= DEBOUNCE;
+        end
+        else if (wait_l == 0 && raw_left && !left_mouse_btn) begin
+            left_mouse_btn <= 1; btn_event <= 1; wait_l <= DEBOUNCE;
+        end
+        else if (wait_r == 0 && !raw_right && right_mouse_btn) begin
+            right_mouse_btn <= 0; btn_event <= 1;
+        end
+        else if (wait_m == 0 && !raw_middle && middle_mouse_btn) begin
+            middle_mouse_btn <= 0; btn_event <= 1;
+        end
+        else if (wait_l == 0 && !raw_left && left_mouse_btn) begin
+            left_mouse_btn <= 0; btn_event <= 1;
+        end
+        else begin
+            if (wait_l != 0) wait_l <= wait_l - 1;
+            if (wait_m != 0) wait_m <= wait_m - 1;
+            if (wait_r != 0) wait_r <= wait_r - 1;
+        end
     end
 
-end
+    // the cursor: 4 x 5 pixels, 0 = see-through, 1 = outline, 2 = inside
+    localparam _ = 2'd0, O = 2'd1, I = 2'd2;
+    wire [7:0] shape [0:4];
+    assign shape[0] = {_, _, O, O};
+    assign shape[1] = {_, O, I, O};
+    assign shape[2] = {O, I, I, O};
+    assign shape[3] = {O, I, I, O};
+    assign shape[4] = {_, _, I, O};
 
+    wire [7:0] cx = screen_x - pointer_x;
+    wire [7:0] cy = {2'b00, screen_y} - {2'b00, pointer_y};
+    wire [1:0] part = {shape[cy[2:0]][cx[1:0] * 2], shape[cy[2:0]][cx[1:0] * 2 + 1]};
+    wire pressed = right_mouse_btn | middle_mouse_btn | left_mouse_btn;
+    always @ (*) begin
+        is_part_of_cursor = (cx < 4 && cy < 5 && part != _);
+        // black outline and white inside (the other way round while a button is held)
+        cursor_color = (pressed == (part == I)) ? 8'h00 : 8'hFF;
+    end
 
 endmodule

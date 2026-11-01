@@ -26,6 +26,7 @@ module Parser (
     output reg done = 0,
     output reg [3:0] done_slot = 0,
     output reg bad = 0,
+    output reg blank = 0,           // nothing was typed
     output reg [4:0] bad_pos = 0
 );
 
@@ -282,6 +283,7 @@ module Parser (
                 done <= 1;
                 done_slot <= s;
                 bad <= 0;
+                blank <= (n == 1);
                 state <= IDLE;
             end
 
@@ -292,6 +294,7 @@ module Parser (
                 done <= 1;
                 done_slot <= s;
                 bad <= 1;
+                blank <= 0;
                 bad_pos <= (i > 31) ? 5'd31 : i[4:0];
                 state <= IDLE;
             end

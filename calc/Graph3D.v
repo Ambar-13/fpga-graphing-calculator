@@ -87,6 +87,7 @@ module Graph3D (
     input signed [15:0] z_rdata,
 
     output building,
+    output busy,                    // building or drawing: the engine and drawing unit are in use
     output [7:0] view_yaw,
     output [7:0] view_pitch,
     output [3:0] slots_on           // which 3D slots have something to draw
@@ -314,6 +315,7 @@ module Graph3D (
                B_Q0 = 61, B_Q1 = 62, B_Q2 = 63, B_Q3 = 64, B_Q4 = 65, B_Q5 = 66, B_W3 = 67, B_W4 = 68;
     reg [6:0] bs = B_IDLE, bret = B_IDLE;
     assign building = (bs != B_IDLE);
+    assign busy = building || drawing;
 
     reg [3:0] s = 3;
     reg [3:0] k = 0;
@@ -442,7 +444,7 @@ module Graph3D (
         if (vchg) dirty[6:3] <= 4'b1111;
 
         case (bs)
-            B_IDLE: if (!drawing && !rdraw && dirty[7:3] != 0) begin
+            B_IDLE: if ((active || preview) && !drawing && !rdraw && dirty[7:3] != 0) begin
                 s <= dirty[3] ? 3 : dirty[4] ? 4 : dirty[5] ? 5 : dirty[6] ? 6 : 7;
                 dirty[dirty[3] ? 3 : dirty[4] ? 4 : dirty[5] ? 5 : dirty[6] ? 6 : 7] <= 0;
                 k <= 0;

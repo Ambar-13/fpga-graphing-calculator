@@ -56,6 +56,8 @@ def to_text(toks):
 
 # PRESET key: id -> [(slot, formula)].
 PRESETS = {
-    0: [(0, 'sin(x)'), (1, '0.3x^2')],                              # 2D
-    1: [(4, 'x+y+z=2'), (5, 'x-y+2z=1'), (6, '2x+y-z=1')],          # 3D: three planes
+    0: [(0, 'sin(x)'), (1, '0.3x^2'), (2, '')],                     # 2D
+    1: [(3, 'x^2+y^2+z^2=9'), (4, 'x+y+z=2')],                      # 3D: a sphere and a plane
+    2: [(0, 'x^3-3x'), (1, 'tan(x)'), (2, '1/x')],                  # 2D
+    3: [(0, 'e^(-x^2)'), (1, 'cos(x)'), (2, 'x/2')],                # 2D
 }
