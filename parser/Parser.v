@@ -1,254 +1,301 @@
 `timescale 1ns / 1ps
 
-//parses an expression producing 'a steps list' with the shunting yard algorithm
-// For now, the steps list is in RPN form, each item of the list is 33bits , {is_number, (number or identifier or operator)}
+// Turns the typed tokens of one slot into the engine's step list (shunting-yard).
+// Tokens come from Expression_Buffer (key codes, see calc/model/keys.py); one token every 2 clocks.
+// Each step is {op, value} and goes into the engine's step memory at {slot, n}.
+// A bad formula writes an empty list and reports the token where it went wrong.
 
-
-
-module Parser(
+module Parser (
     input clk,
     input start,
-    input [7:0] expression_char_d,
-    output reg [9:0] expression_char_addr,    
-    output reg [39:0] step_q,
-    output reg [9:0] step_addr,
-    output reg valid,
-    output reg busy,
-    output reg done
+    input [3:0] slot,
+    output busy,
 
+    // tokens of the slot being parsed
+    output [3:0] t_slot,
+    output [4:0] t_idx,
+    input [7:0] t_tok,              // one clock after t_idx
+    input [5:0] t_len,
+
+    // steps to the engine
+    output reg pw_we = 0,
+    output reg [9:0] pw_addr = 0,
+    output reg [39:0] pw_data = 0,
+
+    // result, done is high for one clock
+    output reg done = 0,
+    output reg [3:0] done_slot = 0,
+    output reg bad = 0,
+    output reg [4:0] bad_pos = 0
 );
 
-    `include "characterset.vh"
-    `include "parsed_symbols.vh"
-    
-    parameter  MAX_EXPRESSION_LENGTH = 64;
-    parameter MAX_SIGNED_NUMBER = 48'h7FFFFFFF;
-    localparam MAX_DIVISOR = 48'hFFFFFFFFFFFF;
-    
+    // engine op codes
+    localparam END = 8'h00, NUM = 8'h01, OPX = 8'h02, OPY = 8'h03, OPZ = 8'h04, ANS = 8'h05,
+               ADD = 8'h10, SUB = 8'h11, MUL = 8'h12, DIV = 8'h13, POW = 8'h14, NEG = 8'h15, EQ = 8'h16,
+               LPAR = 8'hFF;
+    localparam PI = 32'h0003243F, E = 32'h0002B7E1;
 
-    initial valid = 1;
-    initial busy = 0;
-    initial done = 0;
-    initial n_steps = 0;
-    initial expression_char_addr = 0;
+    localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7;
+    // what the last thing was: nothing yet, '(' (or a function), an operator, a value
+    localparam P_NONE = 0, P_OPEN = 1, P_OP = 2, P_VAL = 3;
 
-    reg [39:0] operators [MAX_EXPRESSION_LENGTH:0];
+    reg [2:0] state = IDLE;
+    reg [3:0] s = 0;
+    reg [5:0] i = 0;                // token index
+    reg [5:0] n = 0;                // steps written
+    reg [1:0] prev = P_NONE;
 
-    reg [9:0] n_steps = 0;
-    reg [5:0] n_operators = 0;
-    reg [47:0] current_num = 0; //store as a 48 bit Q32.16 fixed point number preventing overflow
-    reg [47:0] divide_digit_by = 1;
-    reg after_decimal_point = 0;
-    reg implicit_multiply_handled = 0;
-    reg previous_start_state = 0;
+    reg [7:0] st [0:15];            // operator stack
+    reg [4:0] sp = 0;
+    wire [7:0] top = st[sp - 1];
 
-    wire [7:0] char = expression_char_d;
-    reg [7:0] prev = char_end;
-    reg [9:0] prev_expression_char_addr = -1;
-    wire [7:0] prev_opp = n_operators == 0 ? 0 : operators[n_operators - 1][39:32];
+    reg [7:0] o = 0;                // operator waiting to go on the stack
+    reg o_tok = 0;                  // 1 = it is the token at i, 0 = an implied '*'
 
-    reg part_of_number = 0;
+    // number being read: whole part, and the fraction as a sum of digit * 2^56 / 10^k
+    reg innum = 0, point = 0;
+    reg [15:0] whole = 0;
+    reg [55:0] frac = 0;
+    reg [3:0] fk = 0;
 
-    wire is_digit_or_point = char == char_point || (char_0 <= char && char <= char_9);
+    assign busy = (state != IDLE);
+    assign t_slot = s;
+    assign t_idx = i[4:0];
 
-    wire is_function = char == char_cos  || char == char_tan || char == char_sin ||
-     char == char_sinh || char == char_cosh || char == char_tanh ||
-     char == char_abs || char == char_ln || char == char_log || char == char_sqrt || char == char_exp;
+    wire at_end = (i == t_len);
+    wire [7:0] c = at_end ? 8'h00 : t_tok;
+    wire is_digit = (c >= "0" && c <= "9");
+    wire [3:0] dig = c - "0";
+    wire starts_val = is_digit || c == "." || c == "x" || c == "y" || c == "z" || c == "(" ||
+                      (c >= 8'h80 && c <= 8'h8D);
+    wire is_func = (c >= 8'h80 && c <= 8'h8A);
+    wire [7:0] bin = (c == "+") ? ADD : (c == "-") ? SUB : (c == "*") ? MUL :
+                     (c == "/") ? DIV : (c == "^") ? POW : EQ;
 
-    wire is_var_or_const = char == char_x || char == char_y || char == char_a || char == char_b  ||
-     char == char_c || char == char_d || char == char_pi ||char == char_e || char == char_i || char == char_ans;
+    function [2:0] prec(input [7:0] op);
+        case (op)
+            EQ: prec = 0;
+            ADD, SUB: prec = 1;
+            MUL, DIV: prec = 2;
+            NEG: prec = 3;
+            default: prec = 4;
+        endcase
+    endfunction
 
-    wire is_operator = char == char_plus || char == char_minus || char == char_mul || char == char_div ||
-    char == char_carat;
+    // 2^56 / 10^k, rounded
+    function [55:0] tenth(input [3:0] k);
+        case (k)
+            1: tenth = 56'd7205759403792794;
+            2: tenth = 56'd720575940379279;
+            3: tenth = 56'd72057594037928;
+            4: tenth = 56'd7205759403793;
+            5: tenth = 56'd720575940379;
+            6: tenth = 56'd72057594038;
+            7: tenth = 56'd7205759404;
+            default: tenth = 56'd720575940;
+        endcase
+    endfunction
 
-    // 1 iff previous char is a digit or var or cont
-    wire preceded_by_digit_var_or_const =  prev == char_point || (char_0 <= prev && prev <= char_9) ||
-    prev == char_x || prev == char_y || prev == char_a || prev == char_b  ||
-     prev == char_c || prev == char_d || prev == char_pi ||prev == char_e || prev == char_i || prev == char_ans;
-    // 1 if the topmost value on operators has a higher precedence
-    wire higher_precedence_operator_on_top = n_operators > 0 && prev_opp != sym_left_parenthesis &&(
-        (char == char_mul || char == char_div || char == char_carat  ) 
-        && prev_opp != sym_mul && prev_opp != sym_add && prev_opp != sym_sub && prev_opp != sym_div
-       ||  (char == char_plus ||  char == char_minus  ) 
-        && prev_opp != sym_add && prev_opp != sym_sub);
- 
-    wire implicit_multiply = !implicit_multiply_handled && (preceded_by_digit_var_or_const || prev == char_right_parenthesis) && (is_var_or_const || is_function || char == char_left_parenthesis);
+    // the finished number in Q16.16, fraction rounded to the nearest
+    wire [56:0] fsum = {1'b0, frac} + 57'd549755813888;
+    wire [16:0] frac16 = fsum[56:40];
+    wire [19:0] wnext = whole * 10 + dig;
+    wire [31:0] numval = {whole, 16'd0} + frac16;
+
+    wire pop_more = sp != 0 && top >= ADD && top <= EQ &&
+                    (prec(top) > prec(o) || (prec(top) == prec(o) && o != POW));
+
+    task put(input [7:0] op, input [31:0] v);
+        begin
+            pw_we <= 1;
+            pw_addr <= {s, n};
+            pw_data <= {op, v};
+            n <= n + 1;
+        end
+    endtask
 
     always @ (posedge clk) begin
-        //update step_addr such that it has the value befroe n_steps is updated
-        step_addr = n_steps;
+        pw_we <= 0;
+        done <= 0;
+        case (state)
+            IDLE: if (start) begin
+                s <= slot;
+                i <= 0;
+                n <= 0;
+                sp <= 0;
+                prev <= P_NONE;
+                innum <= 0;
+                state <= FETCH;
+            end
 
-        if (start ==  1 && previous_start_state == 0) begin
-            //initialize everything
-            expression_char_addr = 0;
-            n_steps = 0;
-            n_operators = 0;
-            current_num = 0;
-            divide_digit_by = 1;
-            after_decimal_point = 0;
-            previous_start_state = 1;
-            valid = 1;
-            busy = 1;
-            done = 0;
-            implicit_multiply_handled = 0;
-            prev_expression_char_addr = -1;
-         end
-        else if (start ==  0 && previous_start_state == 1) begin
-            previous_start_state = 0;
-        end
+            FETCH: state <= TOK;
 
-
-        //handle implicit multiply 
-        if (implicit_multiply) begin
-                 if (n_operators > 0 && prev_opp  != sym_left_parenthesis && prev_opp  != sym_add && prev_opp  != sym_sub ) begin
-                    //pop out any operator of higher precedence than *
-                    n_operators = n_operators - 1;
-                    step_q = operators[n_operators];
-                    n_steps = n_steps + 1;
+            TOK: begin
+                if (n >= 62 || sp >= 15)
+                    state <= ERR;
+                else if (innum && !(is_digit || c == ".")) begin
+                    put(NUM, numval);
+                    innum <= 0;
+                    prev <= P_VAL;
                 end
-            else begin
-                    //push multiply
-                    operators[n_operators] = {sym_mul, 32'h0};
-                    n_operators = n_operators + 1;
-                    implicit_multiply_handled = 1;
-             end
-        end
-
-        else if (part_of_number && !is_digit_or_point) begin
-                //push number
-                part_of_number = 0;
-                step_q = {sym_num, current_num > MAX_SIGNED_NUMBER ? MAX_SIGNED_NUMBER[31:0] : current_num[31:0]};
-                //handle very large numbers
-                if (current_num > MAX_SIGNED_NUMBER) valid = 0;
-                n_steps = n_steps + 1;
-                after_decimal_point = 0;
-                current_num = 0;
-                divide_digit_by = 1;
-        end
-        //push variables and constants
-        else if (is_var_or_const) begin
-            if (char == char_e)  step_q = {sym_num, 32'h0002b7e1};
-            if (char == char_pi) step_q = {sym_num, 32'h0003243f};
-            else step_q ={(
-            char == char_a ? sym_a :
-            char == char_b ? sym_b :
-            char == char_c ? sym_c :
-            char == char_d ? sym_d :
-            char == char_x ? sym_x :
-            char == char_y ? sym_y :
-            char == char_t ? sym_t :
-            char == char_ans ? sym_ans :
-            sym_i ), 32'h0};
-
-            n_steps = n_steps + 1;
-            expression_char_addr = expression_char_addr + 1;
-            implicit_multiply_handled = 0;
-        end
-        //numbers
-        else if (is_digit_or_point) begin
-            if (after_decimal_point) begin
-                if (char == char_point) valid = 0;
-                divide_digit_by = (divide_digit_by >= MAX_DIVISOR / 2) ? MAX_DIVISOR : divide_digit_by * 10;
+                else if (prev == P_VAL && !innum && starts_val) begin
+                    o <= MUL;                       // 2x, x(..), )(, 2sin(x)
+                    o_tok <= 0;
+                    state <= OPS;
+                end
+                else if (at_end)
+                    state <= (prev == P_OP || prev == P_OPEN) ? ERR : FIN;
+                else if (is_digit || c == ".") begin
+                    if (!innum) begin
+                        whole <= 0;
+                        frac <= 0;
+                        fk <= 1;
+                        point <= 0;
+                    end
+                    innum <= 1;
+                    if (c == ".") begin
+                        if (innum && point) state <= ERR;
+                        else begin point <= 1; i <= i + 1; state <= FETCH; end
+                    end
+                    else if (innum && point) begin
+                        if (fk <= 8) frac <= frac + dig * tenth(fk);
+                        fk <= fk + 1;
+                        i <= i + 1;
+                        state <= FETCH;
+                    end
+                    else if (innum && wnext > 32767)
+                        state <= ERR;
+                    else begin
+                        whole <= innum ? wnext[15:0] : dig;
+                        i <= i + 1;
+                        state <= FETCH;
+                    end
+                end
+                else if (c == "x" || c == "y" || c == "z" || c == 8'h8B || c == 8'h8C || c == 8'h8D) begin
+                    case (c)
+                        "x": put(OPX, 0);
+                        "y": put(OPY, 0);
+                        "z": put(OPZ, 0);
+                        8'h8B: put(NUM, PI);
+                        8'h8C: put(NUM, E);
+                        default: put(ANS, 0);
+                    endcase
+                    prev <= P_VAL;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
+                else if (is_func || c == "(") begin
+                    if (is_func) begin
+                        st[sp] <= 8'h20 + (c - 8'h80);
+                        st[sp + 1] <= LPAR;
+                        sp <= sp + 2;
+                    end
+                    else begin
+                        st[sp] <= LPAR;
+                        sp <= sp + 1;
+                    end
+                    prev <= P_OPEN;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
+                else if (c == ")") begin
+                    if (prev != P_VAL) state <= ERR;
+                    else state <= CLOSE;
+                end
+                else if (c == "-" && prev != P_VAL) begin
+                    st[sp] <= NEG;
+                    sp <= sp + 1;
+                    prev <= P_OP;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
+                else if (c == "+" && (prev == P_NONE || prev == P_OPEN)) begin
+                    i <= i + 1;
+                    state <= FETCH;
+                end
+                else if (c == "+" || c == "-" || c == "*" || c == "/" || c == "^" || c == "=") begin
+                    if (prev != P_VAL) state <= ERR;
+                    else begin
+                        o <= bin;
+                        o_tok <= 1;
+                        state <= OPS;
+                    end
+                end
+                else
+                    state <= ERR;                    // a, b, c, d, t, i and ',' are not used here
             end
-            if (char == char_point) after_decimal_point = 1;
-            else if (current_num >= MAX_SIGNED_NUMBER) current_num = current_num;
-            //handle digits after decimal point, ignoring digits that are too insignificant.
-            else if (after_decimal_point) current_num =   current_num +  (divide_digit_by == MAX_DIVISOR ? 0 : ({40'h0, char - char_0} << 16 ) / divide_digit_by);
-            else current_num = current_num > MAX_SIGNED_NUMBER ?  current_num  : current_num * 10 +  ({40'h0, char - char_0} << 16);
-            part_of_number = 1;
-            expression_char_addr = expression_char_addr + 1;
-            implicit_multiply_handled = 0;
-        end
-    //functions
-    else if (is_function) begin
-            operators[n_operators] ={(
-                char == char_tan ? sym_tan :
-                char == char_cos? sym_cos :
-                char == char_sin? sym_sin :
-                char == char_tanh? sym_tanh :
-                char == char_cosh? sym_cosh : 
-                char == char_sinh? sym_sinh :
-                char == char_exp? sym_exp :
-                char == char_ln? sym_ln :
-                char == char_sqrt? sym_sqrt :
-                sym_abs ), 32'h0};
 
-            n_operators = n_operators + 1;
-
-            //push implicit left paranthesis
-            operators[n_operators] = {sym_left_parenthesis, 32'h0};
-            n_operators = n_operators + 1;
-
-            expression_char_addr = expression_char_addr + 1;
-    end 
-    //unary +/-
-    else if ((char == char_plus || char == char_minus) && !preceded_by_digit_var_or_const && (expression_char_addr == 0 || prev != char_right_parenthesis)) begin
-            if (char == char_minus) begin
-                operators[n_operators] = {sym_neg, 32'h0};
-                n_operators = n_operators + 1;
+            // pop what binds tighter, then push o
+            OPS: begin
+                if (n >= 62) state <= ERR;
+                else if (pop_more) begin
+                    put(top, 0);
+                    sp <= sp - 1;
+                end
+                else begin
+                    st[sp] <= o;
+                    sp <= sp + 1;
+                    prev <= P_OP;
+                    if (o_tok) begin
+                        i <= i + 1;
+                        state <= FETCH;
+                    end
+                    else state <= TOK;
+                end
             end
-            $display("skipped plus %h %h\n", preceded_by_digit_var_or_const, prev);
-            expression_char_addr = expression_char_addr + 1;
-    end
-//+-/*^
-    else if (is_operator) begin
-        if (higher_precedence_operator_on_top) begin
-            //pop out operators of higher precedence
-            n_operators = n_operators - 1;
-            step_q = operators[n_operators];
-            n_steps = n_steps + 1;
-       end
-        else begin
-            operators[n_operators] = {(
-            char == char_plus ? sym_add:
-            char == char_minus ? sym_sub:
-            char == char_div ? sym_div:
-            char == char_mul ? sym_mul:
-            sym_pow) , 32'h0};
 
-            n_operators = n_operators + 1;
-            expression_char_addr = expression_char_addr + 1;
-        end
-    end
-    else if (char == char_left_parenthesis) begin
-                    operators[n_operators] = {sym_left_parenthesis, 32'h0};
-                    n_operators = n_operators + 1;
-                    expression_char_addr = expression_char_addr + 1;
-    end
-    else if (char == char_right_parenthesis) begin
-         if (n_operators > 0  && prev_opp != sym_left_parenthesis) begin 
-            n_operators = n_operators - 1;
-            step_q = operators[n_operators];
-            n_steps = n_steps + 1;
-            implicit_multiply_handled = 0;
-        end
-        else begin
-            //invalid if no matching '('
-            if (n_operators == 0) valid = 0;
-            else begin
-                n_operators = n_operators - 1;
+            // pop back to the '(' and then the function in front of it
+            CLOSE: begin
+                if (sp == 0 || n >= 62) state <= ERR;
+                else if (top != LPAR) begin
+                    put(top, 0);
+                    sp <= sp - 1;
+                end
+                else if (sp >= 2 && st[sp - 2] >= 8'h20 && st[sp - 2] <= 8'h2A) begin
+                    put(st[sp - 2], 0);
+                    sp <= sp - 2;
+                    prev <= P_VAL;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
+                else begin
+                    sp <= sp - 1;
+                    prev <= P_VAL;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
             end
-            expression_char_addr = expression_char_addr + 1;
-        end
+
+            FIN: begin
+                if (sp == 0) begin
+                    put(END, 0);
+                    state <= LAST;
+                end
+                else if (top == LPAR || n >= 63) state <= ERR;
+                else begin
+                    put(top, 0);
+                    sp <= sp - 1;
+                end
+            end
+
+            LAST: begin
+                done <= 1;
+                done_slot <= s;
+                bad <= 0;
+                state <= IDLE;
+            end
+
+            ERR: begin
+                pw_we <= 1;
+                pw_addr <= {s, 6'd0};
+                pw_data <= 0;
+                done <= 1;
+                done_slot <= s;
+                bad <= 1;
+                bad_pos <= (i > 31) ? 5'd31 : i[4:0];
+                state <= IDLE;
+            end
+        endcase
     end
-    else if (char == char_end || expression_char_addr == MAX_EXPRESSION_LENGTH ) begin
-        if (n_operators > 0 && prev_opp != sym_left_parenthesis) begin
-                n_operators = n_operators - 1;
-                step_q = operators[n_operators];
-                n_steps = n_steps + 1;
-        end
-        //invalid if unmatched '('
-        else begin
-            if (prev_opp == sym_left_parenthesis || expression_char_addr == MAX_EXPRESSION_LENGTH) valid = 0;
-                step_q = {sym_end, 32'h0};
-            busy = 0;
-            done =  1;
-        end
-    end
-    $display("expression_char_addr : %h %h char %h steps %h , divide by  %h, currentNum %h", expression_char_addr, done, char,n_steps, divide_digit_by, current_num);
-    
-    //update prev only if char_addr changes
-    if (prev_expression_char_addr != expression_char_addr) prev = expression_char_d;
-    prev_expression_char_addr = expression_char_addr;
-    end
+
 endmodule
