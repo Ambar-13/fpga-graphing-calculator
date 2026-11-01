@@ -1,14 +1,14 @@
 `timescale 1ns / 1ps
 
-// Graph2D_Analyser: the maths part of 2D mode
+// The maths part of 2D mode
 // Runs 4 submachines in order: Sampler, Scanner, Integral, Trace.
-// Full = 0: only Trace runs. Pulse start, wait for done.
+// Full = 0: only Trace runs.
 
 module Graph2D_Analyser (
     input clk,
     input start,
     input full,                      // 1: do everything   0: only the trace
-    // Settings (Graph2D_Mode keeps these steady while busy)
+    // settings (Graph2D_Mode keeps these steady while busy)
     input signed [31:0] cx,
     input signed [31:0] cy,
     input [4:0] pw_shift,
@@ -17,7 +17,7 @@ module Graph2D_Analyser (
     input intersect_on,
     input [1:0] pair_a,
     input [1:0] pair_b,
-    input integral_ready,            // Both integral limits are set
+    input integral_ready,            // both integral limits are set
     input [1:0] int_slot,
     input signed [31:0] int_a,
     input signed [31:0] int_b,
@@ -25,14 +25,14 @@ module Graph2D_Analyser (
     input tangent_on,
     input [6:0] trace_col,
     input [1:0] trace_slot,
-    // Evaluator (member 1)
+    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // Sample memory
+    // sample memory
     output [6:0] smp_waddr,
     output [2:0] smp_we,
     output [32:0] smp_wdata,
@@ -41,13 +41,13 @@ module Graph2D_Analyser (
     output [32:0] smp_dwdata,
     output [6:0] smp_raddr,
     input [131:0] smp_rdata,
-    // Marker list (two read ports)
+    // marker list (two read ports)
     output [4:0] mk_count,
     input [4:0] mk_rd_a,
     output [67:0] mk_data_a,
     input [4:0] mk_rd_b,
     output [67:0] mk_data_b,
-    // Results
+    // results
     output area_valid,
     output signed [31:0] area,
     output trace_valid,
@@ -57,19 +57,19 @@ module Graph2D_Analyser (
     output signed [31:0] slope,
     output busy,
     output done
-    );
+);
 
-    // States
-    parameter IDLE         = 4'd0;
-    parameter SAMPLE_START = 4'd1;
-    parameter SAMPLE_WAIT  = 4'd2;
-    parameter SCAN_START   = 4'd3;
-    parameter SCAN_WAIT    = 4'd4;
-    parameter INT_START    = 4'd5;
-    parameter INT_WAIT     = 4'd6;
-    parameter TRACE_START  = 4'd7;
-    parameter TRACE_WAIT   = 4'd8;
-    parameter FINISH       = 4'd9;
+    // states
+    localparam IDLE         = 4'd0;
+    localparam SAMPLE_START = 4'd1;
+    localparam SAMPLE_WAIT  = 4'd2;
+    localparam SCAN_START   = 4'd3;
+    localparam SCAN_WAIT    = 4'd4;
+    localparam INT_START    = 4'd5;
+    localparam INT_WAIT     = 4'd6;
+    localparam TRACE_START  = 4'd7;
+    localparam TRACE_WAIT   = 4'd8;
+    localparam FINISH       = 4'd9;
 
     reg [3:0] state = IDLE;
     reg [3:0] next_state;
@@ -108,7 +108,7 @@ module Graph2D_Analyser (
         );
 
     Graph2D_Markers markers (
-        .clk(clk), .clear(state == SAMPLE_START),     // A new picture starts a new list
+        .clk(clk), .clear(state == SAMPLE_START),     // a new picture starts a new list
         .add(mk_add), .add_data(mk_add_data),
         .count(mk_count), .full(mk_full),
         .read_a(mk_rd_a), .data_a(mk_data_a),
@@ -142,7 +142,7 @@ module Graph2D_Analyser (
         .slope(slope), .slope_valid(slope_valid)
         );
 
-    // The evaluator goes to whichever submachine is running
+    // the evaluator goes to whichever submachine is running
     assign eval_start = (state == SAMPLE_WAIT) ? smp_eval_start :
                         (state == SCAN_WAIT)   ? scan_eval_start :
                         (state == INT_WAIT)    ? int_eval_start :
@@ -154,7 +154,7 @@ module Graph2D_Analyser (
                         (state == SCAN_WAIT)   ? scan_eval_x :
                         (state == INT_WAIT)    ? int_eval_x : tr_eval_x;
 
-    // Next state logic
+    // next state logic
     always @ (*) begin
         case (state)
             IDLE:         next_state = start ? (full ? SAMPLE_START : TRACE_START) : IDLE;
@@ -171,7 +171,7 @@ module Graph2D_Analyser (
         endcase
     end
 
-    // State register
+    // state register
     always @ (posedge clk) begin
         state <= next_state;
     end

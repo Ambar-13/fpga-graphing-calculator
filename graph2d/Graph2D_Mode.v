@@ -1,17 +1,18 @@
 `timescale 1ns / 1ps
 
-// Graph2D_Mode: top module of 2D graphing mode (member 2)
+// The 2D graphing mode: up to three functions, pan and zoom, and the tools
+// (trace, roots, max/min, crossings, tangent, integral).
 // Something changes -> need_full -> analyse -> draw -> frame_done.
 
 module Graph2D_Mode (
     input clk,
     input reset,
-    // Mode control
+    // mode control
     input active,                      // 2D mode is open
-    input preview_on,                  // Menu is open with 2D highlighted
-    input redraw,                      // A function was entered or changed
-    input [2:0] slot_used,             // Which of f1, f2, f3 have a formula
-    // Keyboard and buttons (one pulse per press)
+    input preview_on,                  // menu is open with 2D highlighted
+    input redraw,                      // a function was entered or changed
+    input [2:0] slot_used,             // which of f1, f2, f3 have a formula
+    // keyboard and buttons (one pulse per press)
     input [7:0] key_code,
     input key_valid,
     input btn_up,
@@ -19,15 +20,15 @@ module Graph2D_Mode (
     input btn_left,
     input btn_right,
     input btn_select,
-    input btn_zoom,                    // Held: up/down zoom instead of pan
-    // Mouse
+    input btn_zoom,                    // held: up/down zoom instead of pan
+    // mouse
     input [7:0] mouse_x,               // 0 to 191 across both screens
     input [5:0] mouse_y,
-    input mouse_left,                  // Left button held
-    input mouse_click,                 // Pulse when the left button is pressed
+    input mouse_left,                  // left button held
+    input mouse_click,                 // pulse when the left button is pressed
     input wheel_up,
     input wheel_down,
-    // Evaluator (member 1)
+    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
@@ -35,32 +36,33 @@ module Graph2D_Mode (
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // Drawing unit (member 1)
+    // drawing unit
     output draw_start,
     output [2:0] draw_cmd,
     output signed [11:0] draw_x0,
     output signed [11:0] draw_y0,
     output signed [11:0] draw_x1,
     output signed [11:0] draw_y1,
-    output [15:0] draw_colour,
+    output [7:0] draw_colour,
     output [7:0] draw_char,
     input draw_busy,
-    output frame_done,                 // Picture finished
-    // Seven-segment display and LEDs
+    output frame_done,                 // picture finished
+    output busy,                       // using the evaluator or the drawing unit
+    // seven-segment display and LEDs
     output signed [31:0] trace_value,
     output trace_value_valid,
     output [4:0] tool_leds,            // {integral, tangent, intersect, roots, trace}
-    // Preset: ask the engine to load preset preset_index (see Graph2D_Presets)
+    // ask for the next demo formulas (the shared preset list)
     output reg preset_request = 0,
     output reg [1:0] preset_index = 0,
-    // Info panel (member 4)
+    // info panel
     input [4:0] info_index,
     output [4:0] info_count,
     output [67:0] info_data,           // {type, slot, x, y}
     output info_area_shown,
     output info_area_valid,
     output signed [31:0] info_area,
-    // Shared view (data mode)
+    // shared view (data mode)
     input set_view,
     input signed [31:0] set_cx,
     input signed [31:0] set_cy,
@@ -68,42 +70,43 @@ module Graph2D_Mode (
     output signed [31:0] view_cx,
     output signed [31:0] view_cy,
     output [4:0] view_shift
-    );
+);
 
-    // Tools-page key codes: placeholders until member 4's table is final
-    parameter KEY_TRACE      = 8'hE0;
-    parameter KEY_ROOTS      = 8'hE1;
-    parameter KEY_INTERSECT  = 8'hE2;
-    parameter KEY_TANGENT    = 8'hE3;
-    parameter KEY_INTEGRAL   = 8'hE4;
-    parameter KEY_PRESET     = 8'hE5;
-    parameter KEY_CLEAR      = 8'hE6;
-    parameter KEY_RESET_VIEW = 8'hE7;
-    parameter RIGHT_X0       = 96;     // Where the right screen starts
-    parameter PREVIEW_FRAME_CLOCKS = 2000000;
+    // tools-page key codes: placeholders until the table is final
+    localparam KEY_TRACE      = 8'hE0;
+    localparam KEY_ROOTS      = 8'hE1;
+    localparam KEY_INTERSECT  = 8'hE2;
+    localparam KEY_TANGENT    = 8'hE3;
+    localparam KEY_INTEGRAL   = 8'hE4;
+    localparam KEY_PRESET     = 8'hE5;
+    localparam KEY_CLEAR      = 8'hE6;
+    localparam KEY_RESET_VIEW = 8'hE7;
+    localparam RIGHT_X0       = 96;     // where the right screen starts
+    localparam PREVIEW_FRAME_CLOCKS = 1000000;
 
-    // What a click does
-    parameter PICK_NONE = 2'd0, PICK_CURVES = 2'd1, PICK_LIMITS = 2'd2;
+    // what a click does
+    localparam PICK_NONE = 2'd0, PICK_CURVES = 2'd1, PICK_LIMITS = 2'd2;
 
-    // States of the picture maker
-    parameter IDLE          = 3'd0;
-    parameter PICK_READ     = 3'd1;    // A click: read the samples there
-    parameter PICK_WAIT     = 3'd2;
-    parameter PICK_DO       = 3'd3;    // Choose the nearest curve
-    parameter ANALYSE_START = 3'd4;
-    parameter ANALYSE_WAIT  = 3'd5;
-    parameter DRAW_START    = 3'd6;
-    parameter DRAW_WAIT     = 3'd7;
+    // states of the picture maker
+    localparam IDLE          = 4'd0;
+    localparam PICK_READ     = 4'd1;    // a click: read the samples there
+    localparam PICK_WAIT     = 4'd2;
+    localparam PICK_DIST     = 4'd3;    // how far each curve is
+    localparam PICK_DO       = 4'd4;    // choose the nearest curve
+    localparam ANALYSE_START = 4'd5;
+    localparam ANALYSE_WAIT  = 4'd6;
+    localparam DRAW_START    = 4'd7;
+    localparam DRAW_WAIT     = 4'd8;
 
-    reg [2:0] state = IDLE;
-    reg [2:0] next_state;
+    reg [3:0] state = IDLE;
+    reg [3:0] next_state;
 
     assign eval_y = 0;                 // 2D mode only uses x
 
-    // A new picture is needed: need_full = everything, need_trace = only the trace moved
+    // a new picture is needed: need_full = everything, need_trace = only the trace moved
     reg need_full = 1, need_trace = 0;
 
-    // View
+    // view
     reg v_reset = 0, v_zoom_in = 0, v_zoom_out = 0, v_pan = 0;
     reg [6:0] v_col = 48;
     reg [5:0] v_row = 32;
@@ -123,7 +126,7 @@ module Graph2D_Mode (
     assign view_cy = cy;
     assign view_shift = pw;
 
-    // Tools
+    // tools
     reg trace_on = 0, roots_on = 0, isect_on = 0, tangent_on = 0, int_on = 0;
     reg [6:0] trace_col = 48;
     reg [1:0] trace_slot = 0;
@@ -135,7 +138,7 @@ module Graph2D_Mode (
     reg signed [31:0] int_a = 0, int_b = 0;
     assign tool_leds = {int_on, tangent_on, isect_on, roots_on, trace_on};
 
-    // Settings copy (steady while analysing and drawing)
+    // settings copy (steady while analysing and drawing)
     reg signed [31:0] s_cx = 0, s_cy = 0, s_int_a = 0, s_int_b = 0;
     reg [4:0] s_pw = 13;
     reg [2:0] s_used = 0;
@@ -143,7 +146,7 @@ module Graph2D_Mode (
     reg [1:0] s_pa = 0, s_pb = 1, s_int_count = 0, s_int_slot = 0, s_trace_slot = 0;
     reg [6:0] s_trace_col = 48;
 
-    // Sample memory
+    // sample memory
     wire [6:0] an_waddr, an_dwaddr, an_raddr, rn_raddr;
     wire [2:0] an_we;
     wire an_dwe;
@@ -152,7 +155,7 @@ module Graph2D_Mode (
     wire an_busy, an_done, rn_busy, rn_done;
     wire [131:0] smp_rdata;
 
-    // Whoever is working reads the memory
+    // whoever is working reads the memory
     wire [6:0] smp_raddr = an_busy ? an_raddr : rn_busy ? rn_raddr : pick_col;
 
     Graph2D_Samples samples (
@@ -162,7 +165,7 @@ module Graph2D_Mode (
         .raddr(smp_raddr), .rdata(smp_rdata)
         );
 
-    // Analyser
+    // analyser
     wire [4:0] mk_count, rn_mk_rd;
     wire [67:0] rn_mk_data;
     wire area_valid, trace_valid, slope_valid;
@@ -194,11 +197,11 @@ module Graph2D_Mode (
     assign info_area_valid = area_valid;
     assign info_area = area;
 
-    // Renderer
+    // renderer
     wire rn_draw_start;
     wire [2:0] rn_cmd;
     wire signed [11:0] rn_x0, rn_y0, rn_x1, rn_y1;
-    wire [15:0] rn_colour;
+    wire [7:0] rn_colour;
     wire [7:0] rn_char;
 
     Graph2D_Renderer renderer (
@@ -217,12 +220,12 @@ module Graph2D_Mode (
         .busy(rn_busy), .done(rn_done)
         );
 
-    // Menu preview
-    reg preview_owns = 0;              // The preview is using the drawing unit
+    // menu preview
+    reg preview_owns = 0;              // the preview is using the drawing unit
     wire pv_draw_start, pv_frame, pv_busy;
     wire [2:0] pv_cmd;
     wire signed [11:0] pv_x0, pv_y0, pv_x1, pv_y1;
-    wire [15:0] pv_colour;
+    wire [7:0] pv_colour;
 
     Graph2D_Preview #(.FRAME_CLOCKS(PREVIEW_FRAME_CLOCKS)) preview (
         .clk(clk), .enable(preview_owns && preview_on && !active),
@@ -232,7 +235,7 @@ module Graph2D_Mode (
         .frame_done(pv_frame), .busy(pv_busy)
         );
 
-    // The drawing unit listens to the preview or to the renderer
+    // the drawing unit listens to the preview or to the renderer
     assign draw_start  = preview_owns ? pv_draw_start : rn_draw_start;
     assign draw_cmd    = preview_owns ? pv_cmd : rn_cmd;
     assign draw_x0     = preview_owns ? pv_x0 : rn_x0;
@@ -242,10 +245,11 @@ module Graph2D_Mode (
     assign draw_colour = preview_owns ? pv_colour : rn_colour;
     assign draw_char   = rn_char;
     assign frame_done  = (state == DRAW_WAIT && rn_done) || pv_frame;
+    assign busy = (state != IDLE) || rn_busy || pv_busy;
 
-    // First slot in use (f1 if none)
+    // first slot in use (f1 if none)
     wire [1:0] first_used = slot_used[0] ? 0 : slot_used[1] ? 1 : slot_used[2] ? 2 : 0;
-    // Next slot in use going up (f1 -> f2 -> f3 -> f1) and going down
+    // next slot in use going up (f1 -> f2 -> f3 -> f1) and going down
     wire [1:0] up1   = (trace_slot == 2) ? 0 : trace_slot + 1;
     wire [1:0] up2   = (up1 == 2) ? 0 : up1 + 1;
     wire [1:0] down1 = (trace_slot == 0) ? 2 : trace_slot - 1;
@@ -253,7 +257,7 @@ module Graph2D_Mode (
     wire [1:0] slot_up   = slot_used[up1] ? up1 : slot_used[up2] ? up2 : trace_slot;
     wire [1:0] slot_down = slot_used[down1] ? down1 : slot_used[down2] ? down2 : trace_slot;
 
-    // The mouse on the right screen
+    // the mouse on the right screen
     wire on_right = (mouse_x >= RIGHT_X0);
     wire [7:0] mouse_col = mouse_x - RIGHT_X0;
     wire [6:0] mx = (mouse_col > 95) ? 95 : mouse_col[6:0];
@@ -268,34 +272,39 @@ module Graph2D_Mode (
     wire signed [31:0] click_col32 = {25'd0, click_col};
     wire signed [31:0] click_x = cx + ((click_col32 - 48) <<< pw);
 
-    // Nearest curve to a click
+    // nearest curve to a click
     reg pick_req = 0;
     reg [5:0] pick_row = 0;
     // y value of the clicked row, in the view the samples were taken with
     wire signed [32:0] pick_row33 = {27'd0, pick_row};
-    wire signed [32:0] click_y = s_cy + ((32 - pick_row33) <<< s_pw);
-    wire signed [32:0] near = 6 <<< s_pw;                     // Within 6 pixels
-    // How far each curve is from the click
+    reg signed [32:0] click_y = 0, near = 0;
+    // how far each curve is from the click (kept in registers: ready in PICK_DO)
     wire signed [31:0] f1v = smp_rdata[31:0], f2v = smp_rdata[64:33], f3v = smp_rdata[97:66];
     wire signed [32:0] d1 = f1v - click_y, d2 = f2v - click_y, d3 = f3v - click_y;
-    wire signed [32:0] dist1 = (d1 < 0) ? -d1 : d1;
-    wire signed [32:0] dist2 = (d2 < 0) ? -d2 : d2;
-    wire signed [32:0] dist3 = (d3 < 0) ? -d3 : d3;
-    wire ok1 = s_used[0] && smp_rdata[32] && (dist1 <= near);
-    wire ok2 = s_used[1] && smp_rdata[65] && (dist2 <= near);
-    wire ok3 = s_used[2] && smp_rdata[98] && (dist3 <= near);
-    // Pick the closest of the ones that are near
+    reg signed [32:0] dist1 = 0, dist2 = 0, dist3 = 0;
+    reg ok1 = 0, ok2 = 0, ok3 = 0;
+    always @ (posedge clk) begin
+        click_y <= s_cy + ((32 - pick_row33) <<< s_pw);
+        near <= 6 <<< s_pw;                                     // within 6 pixels
+        dist1 <= (d1 < 0) ? -d1 : d1;
+        dist2 <= (d2 < 0) ? -d2 : d2;
+        dist3 <= (d3 < 0) ? -d3 : d3;
+        ok1 <= s_used[0] && smp_rdata[32] && ((d1 < 0 ? -d1 : d1) <= near);
+        ok2 <= s_used[1] && smp_rdata[65] && ((d2 < 0 ? -d2 : d2) <= near);
+        ok3 <= s_used[2] && smp_rdata[98] && ((d3 < 0 ? -d3 : d3) <= near);
+    end
+    // pick the closest of the ones that are near
     wire take2 = ok2 && (!ok1 || dist2 < dist1);
     wire [32:0] best12 = take2 ? dist2 : dist1;
     wire take3 = ok3 && (!(ok1 || ok2) || dist3 < best12);
     wire [1:0] picked = take3 ? 2 : take2 ? 1 : 0;
     wire found = ok1 || ok2 || ok3;
 
-    // When to make a picture
+    // when to make a picture
     reg [2:0] slot_used_d = 0;
     reg active_d = 0;
 
-    // Next state logic
+    // next state logic
     always @ (*) begin
         case (state)
             IDLE: begin
@@ -309,7 +318,8 @@ module Graph2D_Mode (
                     next_state = IDLE;
             end
             PICK_READ:     next_state = PICK_WAIT;
-            PICK_WAIT:     next_state = PICK_DO;
+            PICK_WAIT:     next_state = PICK_DIST;
+            PICK_DIST:     next_state = PICK_DO;
             PICK_DO:       next_state = IDLE;
             ANALYSE_START: next_state = ANALYSE_WAIT;
             ANALYSE_WAIT:  next_state = an_done ? DRAW_START : ANALYSE_WAIT;
@@ -319,11 +329,11 @@ module Graph2D_Mode (
         endcase
     end
 
-    // State register, inputs and tools
+    // state register, inputs and tools
     always @ (posedge clk) begin
         state <= next_state;
 
-        // Pulses are 0 unless set below
+        // pulses are 0 unless set below
         v_reset <= 0;
         v_zoom_in <= 0;
         v_zoom_out <= 0;
@@ -341,13 +351,13 @@ module Graph2D_Mode (
             pick_req <= 0; need_full <= 1; need_trace <= 0; preview_owns <= 0;
         end
         else begin
-            // The picture maker
+            // the picture maker
             if (state == ANALYSE_START) begin
                 need_full <= 0;
                 need_trace <= 0;
             end
             if (state == IDLE && next_state == ANALYSE_START) begin
-                // Copy the settings so they stay steady
+                // copy the settings so they stay steady
                 s_cx <= cx;  s_cy <= cy;  s_pw <= pw;  s_used <= slot_used;
                 s_roots <= roots_on;  s_isect <= isect_on;  s_pa <= pair_a;  s_pb <= pair_b;
                 s_int_count <= int_count;  s_int_slot <= int_slot;
@@ -356,20 +366,20 @@ module Graph2D_Mode (
                 s_trace_col <= trace_col;  s_trace_slot <= trace_slot;
             end
 
-            // Anything that needs a new picture
+            // anything that needs a new picture
             if (view_changed || redraw || (slot_used != slot_used_d) || (active && !active_d))
                 need_full <= 1;
 
-            // Who uses the drawing unit: renderer or preview
+            // who uses the drawing unit: renderer or preview
             if (!rn_busy && !pv_busy && state == IDLE)
                 preview_owns <= preview_on && !active;
 
-            // Drag to pan
+            // drag to pan
             if (active && mouse_left && on_right) begin
                 if (dragging && (mx != drag_x || my != drag_y)) begin
                     v_pan <= 1;
-                    v_dx <= drag_x - mx;        // Mouse moves right -> look left
-                    v_dy <= my - drag_y;        // Mouse moves down  -> look up
+                    v_dx <= drag_x - mx;        // mouse moves right -> look left
+                    v_dy <= my - drag_y;        // mouse moves down  -> look up
                 end
                 dragging <= 1;
                 drag_x <= mx;
@@ -378,23 +388,23 @@ module Graph2D_Mode (
             else
                 dragging <= 0;
 
-            // The trace follows the mouse
+            // the trace follows the mouse
             if (active && trace_on && on_right && !mouse_left && mouse_moved) begin
                 trace_col <= mx;
                 need_trace <= 1;
             end
 
-            // Keys from the tools page
+            // keys from the tools page
             if (active && key_valid) begin
                 case (key_code)
                     KEY_TRACE: begin
                         trace_on <= !trace_on;
-                        if (!trace_on) begin            // Turning on: start in the middle
+                        if (!trace_on) begin            // turning on: start in the middle
                             trace_col <= 48;
                             trace_slot <= first_used;
                         end
                         else
-                            tangent_on <= 0;            // No tangent without the trace
+                            tangent_on <= 0;            // no tangent without the trace
                         need_full <= 1;
                     end
                     KEY_ROOTS: begin
@@ -404,7 +414,7 @@ module Graph2D_Mode (
                     KEY_INTERSECT: begin
                         if (!isect_on) begin
                             isect_on <= 1;
-                            pick_mode <= PICK_CURVES;   // Next two clicks pick the curves
+                            pick_mode <= PICK_CURVES;   // next two clicks pick the curves
                             pick_count <= 0;
                             pair_a <= 0;                // f1 and f2 until then
                             pair_b <= 1;
@@ -417,7 +427,7 @@ module Graph2D_Mode (
                     end
                     KEY_TANGENT: begin
                         tangent_on <= !tangent_on;
-                        if (!tangent_on && !trace_on) begin    // Tangent needs the trace
+                        if (!tangent_on && !trace_on) begin    // tangent needs the trace
                             trace_on <= 1;
                             trace_col <= 48;
                             trace_slot <= first_used;
@@ -428,7 +438,7 @@ module Graph2D_Mode (
                         if (!int_on) begin
                             int_on <= 1;
                             int_count <= 0;
-                            pick_mode <= PICK_LIMITS;   // Next two clicks are the limits
+                            pick_mode <= PICK_LIMITS;   // next two clicks are the limits
                             int_slot <= trace_on ? trace_slot : first_used;
                         end
                         else begin
@@ -453,7 +463,7 @@ module Graph2D_Mode (
                 endcase
             end
 
-            // Buttons
+            // buttons
             else if (active && btn_zoom && (btn_up || btn_down)) begin
                 v_col <= trace_on ? trace_col : 48;
                 v_row <= 32;
@@ -475,7 +485,7 @@ module Graph2D_Mode (
                 v_dy <= btn_up ? 8 : btn_down ? -8 : 0;
             end
 
-            // Mouse wheel: zoom about the cursor
+            // mouse wheel: zoom about the cursor
             else if (active && (wheel_up || wheel_down)) begin
                 v_col <= on_right ? mx : 48;
                 v_row <= on_right ? my : 32;
@@ -483,7 +493,7 @@ module Graph2D_Mode (
                 v_zoom_out <= wheel_down;
             end
 
-            // Clicks and the select button
+            // clicks and the select button
             else if (active && ((mouse_click && on_right) || btn_select)) begin
                 if (pick_mode == PICK_LIMITS) begin
                     if (int_count == 0) begin
@@ -498,7 +508,7 @@ module Graph2D_Mode (
                     need_full <= 1;
                 end
                 else if (btn_select) begin
-                    // The select button picks the traced curve
+                    // the select button picks the traced curve
                     if (pick_mode == PICK_CURVES) begin
                         if (pick_count == 0) begin
                             pair_a <= trace_slot;
@@ -513,13 +523,13 @@ module Graph2D_Mode (
                     end
                 end
                 else if (pick_mode == PICK_CURVES || trace_on) begin
-                    pick_req <= 1;               // Find the nearest curve when idle
+                    pick_req <= 1;               // find the nearest curve when idle
                     pick_col <= mx;
                     pick_row <= my;
                 end
             end
 
-            // Nearest curve to a click (memory has been read)
+            // nearest curve to a click (memory has been read)
             if (state == PICK_READ)
                 pick_req <= 0;
             if (state == PICK_DO && found) begin

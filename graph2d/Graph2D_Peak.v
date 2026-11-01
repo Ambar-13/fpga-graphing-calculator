@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// Graph2D_Peak: finds a maximum or minimum of f between lo and hi
-// Each round keeps the higher (max) or lower (min) side. Pulse start, wait for done.
+// Finds a maximum or minimum of f between lo and hi
+// Each round keeps the higher (max) or lower (min) side.
 
 module Graph2D_Peak (
     input clk,
@@ -10,29 +10,29 @@ module Graph2D_Peak (
     input signed [31:0] lo_in,
     input signed [31:0] hi_in,
     input is_max,                    // 1 = maximum, 0 = minimum
-    // Evaluator
+    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // Result
+    // result
     output done,
     output reg found = 0,
     output reg signed [31:0] x = 0,
     output reg signed [31:0] y = 0
-    );
+);
 
-    // States
-    parameter IDLE   = 3'd0;
-    parameter CHECK  = 3'd1;   // Middle and the two test points
-    parameter ASK1   = 3'd2;   // f at the left point
-    parameter WAIT1  = 3'd3;
-    parameter ASK2   = 3'd4;   // f(right point)
-    parameter WAIT2  = 3'd5;
-    parameter DECIDE = 3'd6;   // Keep the better side
-    parameter FINISH = 3'd7;
+    // states
+    localparam IDLE   = 3'd0;
+    localparam CHECK  = 3'd1;   // middle and the two test points
+    localparam ASK1   = 3'd2;   // f at the left point
+    localparam WAIT1  = 3'd3;
+    localparam ASK2   = 3'd4;   // f(right point)
+    localparam WAIT2  = 3'd5;
+    localparam DECIDE = 3'd6;   // keep the better side
+    localparam FINISH = 3'd7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;
@@ -43,14 +43,14 @@ module Graph2D_Peak (
     reg last = 0;
 
     wire signed [31:0] width = hi - lo;
-    wire signed [31:0] step = width >>> 3;     // Test points 1/8 of the gap from the middle
+    wire signed [31:0] step = width >>> 3;     // test points 1/8 of the gap from the middle
 
     assign eval_slot = slot;
     assign eval_x = last ? mid : (state == ASK2 || state == WAIT2) ? x2 : x1;
     assign eval_start = (state == ASK1) || (state == ASK2);
     assign done = (state == FINISH);
 
-    // Next state logic
+    // next state logic
     always @ (*) begin
         case (state)
             IDLE:   next_state = start ? CHECK : IDLE;
@@ -77,7 +77,7 @@ module Graph2D_Peak (
         endcase
     end
 
-    // State register and the work in each state
+    // state register and the work in each state
     always @ (posedge clk) begin
         state <= next_state;
 
@@ -120,7 +120,7 @@ module Graph2D_Peak (
             end
 
             DECIDE: begin
-                // Maximum: keep the higher side    minimum: keep the lower side
+                // maximum: keep the higher side    minimum: keep the lower side
                 if (is_max ? (v1 < v2) : (v1 > v2))
                     lo <= x1;
                 else

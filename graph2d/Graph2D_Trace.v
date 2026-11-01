@@ -1,43 +1,43 @@
 `timescale 1ns / 1ps
 
-// Graph2D_Trace: works out y = f(x) at the trace
-// and the slope = (f(x + h) - f(x - h)) / 2h if tangent is on. Pulse start, wait for done.
+// Works out y = f(x) at the trace
+// and the slope = (f(x + h) - f(x - h)) / 2h if tangent is on.
 
 module Graph2D_Trace (
     input clk,
     input start,
     input trace_on,
     input tangent_on,
-    input slot_ok,                   // The traced function exists
+    input slot_ok,                   // the traced function exists
     input [1:0] slot,
-    input [6:0] col,                 // Trace column on the screen
+    input [6:0] col,                 // trace column on the screen
     input signed [31:0] cx,
     input [4:0] pw_shift,
-    // Evaluator
+    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // Results
+    // results
     output done,
     output reg signed [31:0] x = 0,
     output reg signed [31:0] y = 0,
     output reg valid = 0,
     output reg signed [31:0] slope = 0,
     output reg slope_valid = 0
-    );
+);
 
-    // States
-    parameter IDLE   = 3'd0;
-    parameter ASK_Y  = 3'd1;   // f(x)
-    parameter WAIT_Y = 3'd2;
-    parameter ASK_P  = 3'd3;   // f(x + h)
-    parameter WAIT_P = 3'd4;
-    parameter ASK_M  = 3'd5;   // f(x - h)
-    parameter WAIT_M = 3'd6;
-    parameter FINISH = 3'd7;
+    // states
+    localparam IDLE   = 3'd0;
+    localparam ASK_Y  = 3'd1;   // f(x)
+    localparam WAIT_Y = 3'd2;
+    localparam ASK_P  = 3'd3;   // f(x + h)
+    localparam WAIT_P = 3'd4;
+    localparam ASK_M  = 3'd5;   // f(x - h)
+    localparam WAIT_M = 3'd6;
+    localparam FINISH = 3'd7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;
@@ -55,13 +55,13 @@ module Graph2D_Trace (
     assign eval_start = (state == ASK_Y) || (state == ASK_P) || (state == ASK_M);
     assign done = (state == FINISH);
 
-    // Slope = (f(x + h) - f(x - h)) x 128
+    // slope = (f(x + h) - f(x - h)) x 128
     wire signed [31:0] f_minus = eval_value;
     wire signed [40:0] diff = f_plus - f_minus;
     wire signed [40:0] s = diff <<< 7;
-    wire fits = (s[40:31] == 0) || (s[40:31] == 10'h3FF);   // Top bits all 0s or all 1s
+    wire fits = (s[40:31] == 0) || (s[40:31] == 10'h3FF);   // top bits all 0s or all 1s
 
-    // Next state logic
+    // next state logic
     always @ (*) begin
         case (state)
             IDLE:    next_state = start ? ((trace_on && slot_ok) ? ASK_Y : FINISH) : IDLE;
@@ -81,7 +81,7 @@ module Graph2D_Trace (
         endcase
     end
 
-    // State register and the work in each state
+    // state register and the work in each state
     always @ (posedge clk) begin
         state <= next_state;
 

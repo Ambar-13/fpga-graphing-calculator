@@ -1,52 +1,53 @@
 `timescale 1ns / 1ps
 
-// Graph2D_Preview: menu preview, a sine wave that draws itself
+// Menu preview, a sine wave that draws itself
 // Runs while enable is high. The wave comes from a table, not the evaluator.
 
 module Graph2D_Preview (
     input clk,
     input enable,
-    // Drawing unit
+    // drawing unit
     output draw_start,
     output [2:0] draw_cmd,
     output signed [11:0] draw_x0,
     output signed [11:0] draw_y0,
     output signed [11:0] draw_x1,
     output signed [11:0] draw_y1,
-    output [15:0] draw_colour,
+    output [7:0] draw_colour,
     input draw_busy,
     output frame_done,
     output busy
-    );
+);
 
-    parameter FRAME_CLOCKS = 2000000;   // A new picture every 20 ms (at 100 MHz)
-    parameter HOLD_FRAMES = 40;         // Pause with the whole wave showing
+    parameter FRAME_CLOCKS = 1000000;   // a new picture every 20 ms (at 50 MHz)
+    parameter HOLD_FRAMES = 40;         // pause with the whole wave showing
 
-    parameter WHITE = 16'hFFFF, BLACK = 16'h0000, GRID = 16'hDEFB, BLUE = 16'h2B1D;
-    parameter CMD_CLEAR = 3'd0, CMD_LINE = 3'd2;
+    localparam WHITE = 8'hFF, BLACK = 8'h00, GRID = 8'h0E, RED = 8'h3F;
+    localparam CMD_CLEAR = 3'd0, CMD_LINE = 3'd2, CMD_FLIP = 3'd6;
 
-    // States
-    parameter WAIT   = 3'd0;   // Wait for the next frame time
-    parameter CLEAR  = 3'd1;
-    parameter GRIDS  = 3'd2;   // Light grid lines
-    parameter AXIS_X = 3'd3;
-    parameter AXIS_Y = 3'd4;
-    parameter WAVE   = 3'd5;   // The wave, one column at a time
-    parameter FINISH = 3'd6;
+    // states
+    localparam WAIT   = 3'd0;   // wait for the next frame time
+    localparam CLEAR  = 3'd1;
+    localparam GRIDS  = 3'd2;   // light grid lines
+    localparam AXIS_X = 3'd3;
+    localparam AXIS_Y = 3'd4;
+    localparam WAVE   = 3'd5;   // the wave, one column at a time
+    localparam FLIP   = 3'd6;   // show it
+    localparam FINISH = 3'd7;
 
     reg [2:0] state = WAIT;
     reg [2:0] next_state;
 
     reg [21:0] timer = 0;
-    reg [6:0] shown = 0;        // Columns of the wave to show
+    reg [6:0] shown = 0;        // columns of the wave to show
     reg [6:0] hold = 0;
-    reg [6:0] c = 1;            // Column being drawn
-    reg [3:0] g = 0;            // Grid line number
+    reg [6:0] c = 1;            // column being drawn
+    reg [3:0] g = 0;            // grid line number
 
     assign busy = (state != WAIT);
     assign frame_done = (state == FINISH);
 
-    // Row of the wave at a column (one wave is 48 columns)
+    // row of the wave at a column (one wave is 48 columns)
     reg [5:0] i;
     reg signed [11:0] wave_row;
     always @ (*) begin
@@ -67,7 +68,7 @@ module Graph2D_Preview (
         endcase
     end
 
-    // Same for the column before (to join them with a line)
+    // same for the column before (to join them with a line)
     reg [5:0] ip;
     reg signed [11:0] wave_prev;
     always @ (*) begin
@@ -88,20 +89,20 @@ module Graph2D_Preview (
         endcase
     end
 
-    // What to draw in each state
+    // what to draw in each state
     wire wave_more = (c <= shown) && (c != 96);
-    wire drawing = (state == CLEAR) || (state == GRIDS && g != 8) ||
-                   (state == AXIS_X) || (state == AXIS_Y) || (state == WAVE && wave_more);
+    wire drawing = (state == CLEAR) || (state == GRIDS && g != 8) || (state == AXIS_X) ||
+                   (state == AXIS_Y) || (state == WAVE && wave_more) || (state == FLIP);
     assign draw_start = drawing && !draw_busy;
-    assign draw_cmd = (state == CLEAR) ? CMD_CLEAR : CMD_LINE;
+    assign draw_cmd = (state == CLEAR) ? CMD_CLEAR : (state == FLIP) ? CMD_FLIP : CMD_LINE;
     assign draw_x0 = (state == GRIDS) ? 12 * g : (state == AXIS_Y) ? 48 : (state == WAVE) ? c - 1 : 0;
     assign draw_x1 = (state == GRIDS) ? 12 * g : (state == AXIS_Y) ? 48 : (state == WAVE) ? c : 95;
     assign draw_y0 = (state == AXIS_X) ? 32 : (state == WAVE) ? wave_prev : 0;
     assign draw_y1 = (state == AXIS_X) ? 32 : (state == WAVE) ? wave_row : 63;
     assign draw_colour = (state == CLEAR) ? WHITE : (state == GRIDS) ? GRID :
-                         (state == WAVE) ? BLUE : BLACK;
+                         (state == WAVE) ? RED : BLACK;
 
-    // Next state logic
+    // next state logic
     always @ (*) begin
         case (state)
             WAIT:    next_state = (enable && timer == FRAME_CLOCKS - 1) ? CLEAR : WAIT;
@@ -109,20 +110,21 @@ module Graph2D_Preview (
             GRIDS:   next_state = (g == 8) ? AXIS_X : GRIDS;
             AXIS_X:  next_state = draw_busy ? AXIS_X : AXIS_Y;
             AXIS_Y:  next_state = draw_busy ? AXIS_Y : WAVE;
-            WAVE:    next_state = (wave_more || draw_busy) ? WAVE : FINISH;   // Finish the last line first
+            WAVE:    next_state = (wave_more || draw_busy) ? WAVE : FLIP;     // finish the last line first
+            FLIP:    next_state = draw_busy ? FLIP : FINISH;
             FINISH:  next_state = WAIT;
             default: next_state = WAIT;
         endcase
     end
 
-    // State register and counters
+    // state register and counters
     always @ (posedge clk) begin
         state <= next_state;
 
         case (state)
             WAIT: begin
                 timer <= (!enable || timer == FRAME_CLOCKS - 1) ? 0 : timer + 1;
-                if (!enable) begin              // Start from nothing next time
+                if (!enable) begin              // start from nothing next time
                     shown <= 0;
                     hold <= 0;
                 end
@@ -132,7 +134,7 @@ module Graph2D_Preview (
             AXIS_Y: c <= 1;
             WAVE: if (wave_more && !draw_busy) c <= c + 1;
             FINISH: begin
-                // Show 3 more columns next time; when full, hold, then restart
+                // show 3 more columns next time; when full, hold, then restart
                 if (shown < 95)
                     shown <= (shown > 92) ? 95 : shown + 3;
                 else if (hold == HOLD_FRAMES) begin
