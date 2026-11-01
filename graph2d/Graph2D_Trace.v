@@ -30,14 +30,8 @@ module Graph2D_Trace (
 );
 
     // states
-    localparam IDLE   = 3'd0;
-    localparam ASK_Y  = 3'd1;   // f(x)
-    localparam WAIT_Y = 3'd2;
-    localparam ASK_P  = 3'd3;   // f(x + h)
-    localparam WAIT_P = 3'd4;
-    localparam ASK_M  = 3'd5;   // f(x - h)
-    localparam WAIT_M = 3'd6;
-    localparam FINISH = 3'd7;
+    localparam IDLE = 0, ASK_Y = 1, WAIT_Y = 2, ASK_P = 3, WAIT_P = 4, ASK_M = 5, WAIT_M = 6,
+               FINISH = 7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

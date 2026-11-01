@@ -31,19 +31,9 @@ module Graph2D_Scanner (
 );
 
     // states
-    localparam IDLE       = 4'd0;
-    localparam NEXT_JOB   = 4'd1;   // next function or the crossings
-    localparam READ       = 4'd2;   // read one column
-    localparam MEM_WAIT   = 4'd3;   // memory needs one clock
-    localparam GOT        = 4'd4;   // keep the last 3 columns
-    localparam ROOT_CHECK = 4'd5;   // sign change here?
-    localparam ROOT_START = 4'd6;
-    localparam ROOT_WAIT  = 4'd7;   // graph2D_Bisect is working
-    localparam PEAK_CHECK = 4'd8;   // maximum or minimum at the last column?
-    localparam PEAK_START = 4'd9;
-    localparam PEAK_WAIT  = 4'd10;  // graph2D_Peak is working
-    localparam COL_NEXT   = 4'd11;
-    localparam FINISH     = 4'd12;
+    localparam IDLE = 0, NEXT_JOB = 1, READ = 2, MEM_WAIT = 3, GOT = 4, ROOT_CHECK = 5,
+               ROOT_START = 6, ROOT_WAIT = 7, PEAK_CHECK = 8, PEAK_START = 9, PEAK_WAIT = 10,
+               COL_NEXT = 11, FINISH = 12;
 
     // marker types
     localparam ROOT = 2'd0, MAX = 2'd1, MIN = 2'd2, CROSS = 2'd3;

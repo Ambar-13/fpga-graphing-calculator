@@ -24,14 +24,8 @@ module Graph2D_Integral (
 );
 
     // states
-    localparam IDLE     = 3'd0;
-    localparam ASK      = 3'd1;   // f(x_k)
-    localparam WAIT     = 3'd2;
-    localparam ADD      = 3'd3;   // add it with weight 1, 4 or 2
-    localparam MULTIPLY = 3'd4;   // sum x (b - a)
-    localparam DIVIDE   = 3'd5;   // divide by 3, one bit per clock
-    localparam RESULT   = 3'd6;
-    localparam FINISH   = 3'd7;
+    localparam IDLE = 0, ASK = 1, WAIT = 2, ADD = 3, MULTIPLY = 4, DIVIDE = 5, RESULT = 6,
+               FINISH = 7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

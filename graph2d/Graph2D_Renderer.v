@@ -66,57 +66,17 @@ module Graph2D_Renderer (
     localparam MIN_TICK_PX = 20;     // min pixels between ticks
 
     // states
-    localparam IDLE             = 6'd0;
-    localparam AXES             = 6'd1;    // where are the axes?
-    localparam CLEAR            = 6'd2;
-    localparam SHADE_LINE       = 6'd3;    // first integral limit (a line)
-    localparam SHADE_READ       = 6'd4;    // integral shading, one column at a time
-    localparam SHADE_WAIT       = 6'd5;
-    localparam SHADE_DRAW       = 6'd6;
-    localparam SHADE_NEXT       = 6'd7;
-    localparam STEP             = 6'd8;    // pick the tick step
-    localparam XFLOOR_START     = 6'd9;    // first x tick
-    localparam XFLOOR_WAIT      = 6'd10;
-    localparam XGRID            = 6'd11;   // vertical grid lines
-    localparam YFLOOR_START     = 6'd12;   // first y tick
-    localparam YFLOOR_WAIT      = 6'd13;
-    localparam YGRID            = 6'd14;   // horizontal grid lines
-    localparam AXIS_Y           = 6'd15;
-    localparam AXIS_X           = 6'd16;
-    localparam XTICK            = 6'd17;   // tick mark on the x axis
-    localparam XLABEL_START     = 6'd18;   // its number
-    localparam XLABEL_WAIT      = 6'd19;
-    localparam XNEXT            = 6'd20;
-    localparam YTICK            = 6'd21;   // tick mark on the y axis
-    localparam YLABEL_START     = 6'd22;
-    localparam YLABEL_WAIT      = 6'd23;
-    localparam YNEXT            = 6'd24;
-    localparam CURVE_PICK       = 6'd25;   // next curve (f1, f2, f3, derivative)
-    localparam CURVE_READ       = 6'd26;   // one column at a time
-    localparam CURVE_WAIT       = 6'd27;
-    localparam CURVE_DRAW       = 6'd28;
-    localparam CURVE_NEXT       = 6'd29;
-    localparam TAN_LEFT         = 6'd30;   // tangent: left end
-    localparam TAN_RIGHT        = 6'd31;   // tangent: right end, draw it
-    localparam MARK_DOT         = 6'd32;   // one marker
-    localparam MARK_LABEL_START = 6'd33;   // "x,y" for a crossing
-    localparam MARK_LABEL_WAIT  = 6'd34;
-    localparam MARK_NEXT        = 6'd35;
-    localparam TRACE_H          = 6'd36;   // trace cross
-    localparam TRACE_V          = 6'd37;
-    localparam TRACE_BOX        = 6'd38;   // white box for x=, y=, m=
-    localparam TX_START         = 6'd39;
-    localparam TX_WAIT          = 6'd40;
-    localparam TY_START         = 6'd41;
-    localparam TY_WAIT          = 6'd42;
-    localparam TM_START         = 6'd43;
-    localparam TM_WAIT          = 6'd44;
-    localparam AREA_BOX         = 6'd45;   // white box for A=
-    localparam AREA_START       = 6'd46;
-    localparam AREA_WAIT        = 6'd47;
-    localparam LAST_WAIT        = 6'd48;   // wait for the last command
-    localparam FLIP             = 6'd49;   // show the new picture
-    localparam FINISH           = 6'd50;
+    localparam IDLE = 0, AXES = 1, CLEAR = 2, SHADE_LINE = 3, SHADE_READ = 4, SHADE_WAIT = 5,
+               SHADE_DRAW = 6, SHADE_NEXT = 7, STEP = 8, XFLOOR_START = 9, XFLOOR_WAIT = 10,
+               XGRID = 11, YFLOOR_START = 12, YFLOOR_WAIT = 13, YGRID = 14, AXIS_Y = 15,
+               AXIS_X = 16, XTICK = 17, XLABEL_START = 18, XLABEL_WAIT = 19, XNEXT = 20,
+               YTICK = 21, YLABEL_START = 22, YLABEL_WAIT = 23, YNEXT = 24, CURVE_PICK = 25,
+               CURVE_READ = 26, CURVE_WAIT = 27, CURVE_DRAW = 28, CURVE_NEXT = 29, TAN_LEFT = 30,
+               TAN_RIGHT = 31, MARK_DOT = 32, MARK_LABEL_START = 33, MARK_LABEL_WAIT = 34,
+               MARK_NEXT = 35, TRACE_H = 36, TRACE_V = 37, TRACE_BOX = 38, TX_START = 39,
+               TX_WAIT = 40, TY_START = 41, TY_WAIT = 42, TM_START = 43, TM_WAIT = 44,
+               AREA_BOX = 45, AREA_START = 46, AREA_WAIT = 47, LAST_WAIT = 48, FLIP = 49,
+               FINISH = 50;
 
     reg [5:0] state = IDLE;
     reg [5:0] next_state;

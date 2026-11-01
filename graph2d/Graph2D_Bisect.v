@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // Finds a root (f = 0) or a crossing (fa = fb) between lo and hi
-// by halving the gap each round. found = 0 if it was a jump, not a root (e.g. 1/x).
+// by halving the gap each round. found = 0 if it was a jump, not a root (like 1/x).
 
 module Graph2D_Bisect (
     input clk,
@@ -28,14 +28,8 @@ module Graph2D_Bisect (
 );
 
     // states
-    localparam IDLE   = 3'd0;
-    localparam CHECK  = 3'd1;   // work out the middle
-    localparam ASK_A  = 3'd2;   // f_a(middle)
-    localparam WAIT_A = 3'd3;
-    localparam ASK_B  = 3'd4;   // f_b(middle), crossings only
-    localparam WAIT_B = 3'd5;
-    localparam DECIDE = 3'd6;   // keep the half with the sign change
-    localparam FINISH = 3'd7;
+    localparam IDLE = 0, CHECK = 1, ASK_A = 2, WAIT_A = 3, ASK_B = 4, WAIT_B = 5, DECIDE = 6,
+               FINISH = 7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

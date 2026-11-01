@@ -34,7 +34,7 @@ module Typed_Line (
     output reg [7:0] dot_col = 0
 );
 
-    // ---------------- token -> characters ----------------
+    // token -> characters
     function [2:0] tlen(input [7:0] t);
         case (t)
             8'h80, 8'h81, 8'h82, 8'h8A: tlen = 4;           // sin( cos( tan( abs(
@@ -87,7 +87,7 @@ module Typed_Line (
         endcase
     endfunction
 
-    // ---------------- expanded rows ----------------
+    // expanded rows
     reg [6:0] line0 [0:127];
     reg [6:0] line1 [0:127];
     reg [6:0] llen0 = 0, llen1 = 0;     // characters in each row
@@ -195,7 +195,7 @@ module Typed_Line (
         end
     endfunction
 
-    // ---------------- pixels ----------------
+    // pixels
     reg [6:0] qx = 0;
     reg [3:0] qy = 0;
     reg [1:0] zone = 0;                 // 0 dot, 1 name, 2 formula

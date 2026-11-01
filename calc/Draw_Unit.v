@@ -82,7 +82,7 @@ module Draw_Unit (
     reg [12:0] pa = 0;
     reg signed [23:0] pd = 0, pk = 0;
 
-    // ---------------- triangle setup ----------------
+    // triangle setup
     reg signed [11:0] xmin = 0, xmax = 0, ymin = 0, ymax = 0, fx = 0, fy = 0;
     reg signed [11:0] lo01 = 0, lo2 = 0, hi01 = 0, hi2 = 0, ylo01 = 0, ylo2 = 0, yhi01 = 0, yhi2 = 0;
     reg signed [24:0] area = 0;
@@ -164,7 +164,7 @@ module Draw_Unit (
     wire in_tri = (e0 >= 0 && e1 >= 0 && e2 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0);
     wire [12:0] faddr = {fy[5:0], 6'd0} + {1'b0, fy[5:0], 5'd0} + fx[6:0];      // fy * 96 + fx
 
-    // ---------------- line ----------------
+    // line
     reg signed [11:0] lx = 0, ly = 0;
     reg signed [12:0] ldx = 0, ldy = 0, err = 0;
     reg signed [1:0] lsx = 0, lsy = 0;
@@ -173,7 +173,7 @@ module Draw_Unit (
     wire l_on = (lx >= 0) && (lx < 96) && (ly >= 0) && (ly < 64);
     wire [12:0] laddr = {ly[5:0], 6'd0} + {1'b0, ly[5:0], 5'd0} + lx[6:0];
 
-    // ---------------- char / clear ----------------
+    // char / clear
     reg [2:0] gc = 0, gr = 0;
     reg [12:0] ca = 0;
 
@@ -225,7 +225,7 @@ module Draw_Unit (
                 endcase
             end
 
-            // ---- clear ----
+            // clear
             CLR: begin
                 we <= 1; wa <= ca; wd <= cl;
                 if (dep) begin zwe <= 1; zwa <= ca; zwd <= 16'h7FFF; end
@@ -233,7 +233,7 @@ module Draw_Unit (
                 if (ca == 6143) state <= IDLE;
             end
 
-            // ---- rectangle (and single pixel): clip, then scan ----
+            // rectangle (and single pixel): clip, then scan
             R0: begin
                 if (c == 1) begin
                     bx <= ax;
@@ -242,7 +242,7 @@ module Draw_Unit (
                 state <= T1;     // reuse the triangle's clipping/scan states with "in_tri" forced on
             end
 
-            // ---- character: 5 columns x 7 rows from the font ----
+            // character: 5 columns x 7 rows from the font
             CH0: begin
                 font_addr <= {chr_, 2'd0} + chr_ + gc;
                 gr <= 0;
@@ -264,7 +264,7 @@ module Draw_Unit (
                 gr <= gr + 1;
             end
 
-            // ---- line (Bresenham), depth stepped along it ----
+            // line (Bresenham), depth stepped along it
             L0: begin
                 lx <= ax; ly <= ay;
                 ldx <= (bx > ax) ? bx - ax : ax - bx;
@@ -310,7 +310,7 @@ module Draw_Unit (
                 end
             end
 
-            // ---- triangle ----
+            // triangle
             T0: begin
                 lo01 <= min2(ax, bx); hi01 <= max2(ax, bx);
                 ylo01 <= min2(ay, by); yhi01 <= max2(ay, by);
@@ -403,7 +403,7 @@ module Draw_Unit (
                 state <= FILL;
             end
 
-            // ---- batch of products through the one multiplier ----
+            // batch of products through the one multiplier
             BMUL: begin
                 if (bc < bn) begin
                     ma <= opa;

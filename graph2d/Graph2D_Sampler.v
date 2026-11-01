@@ -29,12 +29,7 @@ module Graph2D_Sampler (
 );
 
     // states
-    localparam IDLE   = 3'd0;
-    localparam ASK    = 3'd1;   // ask the evaluator for f(x)
-    localparam WAIT   = 3'd2;   // wait for its answer
-    localparam STORE  = 3'd3;   // save the answer (and a slope)
-    localparam LAST   = 3'd4;   // save the slope at the last column
-    localparam FINISH = 3'd5;
+    localparam IDLE = 0, ASK = 1, WAIT = 2, STORE = 3, LAST = 4, FINISH = 5;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

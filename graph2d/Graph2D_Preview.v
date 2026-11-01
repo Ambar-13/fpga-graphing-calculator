@@ -26,14 +26,8 @@ module Graph2D_Preview (
     localparam CMD_CLEAR = 3'd0, CMD_LINE = 3'd2, CMD_FLIP = 3'd6;
 
     // states
-    localparam WAIT   = 3'd0;   // wait for the next frame time
-    localparam CLEAR  = 3'd1;
-    localparam GRIDS  = 3'd2;   // light grid lines
-    localparam AXIS_X = 3'd3;
-    localparam AXIS_Y = 3'd4;
-    localparam WAVE   = 3'd5;   // the wave, one column at a time
-    localparam FLIP   = 3'd6;   // show it
-    localparam FINISH = 3'd7;
+    localparam WAIT = 0, CLEAR = 1, GRIDS = 2, AXIS_X = 3, AXIS_Y = 4, WAVE = 5, FLIP = 6,
+               FINISH = 7;
 
     reg [2:0] state = WAIT;
     reg [2:0] next_state;

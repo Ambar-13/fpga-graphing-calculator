@@ -1,8 +1,10 @@
 `timescale 1ns / 1ps
 
-// Least-squares line through the data points: y = gradient * x + intercept (all Q16.16).
-// Works with the means first, then sums of (x - mean_x)(y - mean_y) and (x - mean_x)^2,
-// so the numbers stay small. The three divides go to the engine's shared divider.
+// Least-squares line through the data points: y = gradient * x + intercept (Q16.16).
+// The points are screen positions (x 0-95, y 0-63), so the sums are exact whole numbers:
+//   gradient  = (n Sxy - Sx Sy) / (n Sxx - Sx^2)
+//   intercept = (Sxx Sy - Sx Sxy) / (n Sxx - Sx^2)
+// The two divides go to the engine's shared divider.
 
 module Linear_Regression (
     input clk,
@@ -12,8 +14,8 @@ module Linear_Regression (
 
     input [5:0] count,
     output reg [4:0] idx = 0,           // point being read
-    input signed [31:0] px,
-    input signed [31:0] py,
+    input [6:0] px,
+    input [5:0] py,
 
     // shared divider: q = a / b
     output reg div_go = 0,
@@ -28,31 +30,42 @@ module Linear_Regression (
     output reg ok = 0                   // 0 if there are under 2 points or they are in one column
 );
 
-    localparam IDLE = 0, SUM = 1, MX = 2, MXW = 3, MY = 4, MYW = 5, DEV = 6, DEVW = 7,
-               FIT = 8, FITW = 9, CUT = 10, FIN = 11;
+    localparam IDLE = 0, SUM = 1, MUL = 2, DM = 3, DMW = 4, DC = 5, DCW = 6, FIN = 7;
 
-    reg [3:0] state = IDLE;
+    reg [2:0] state = IDLE;
     assign busy = (state != IDLE);
 
-    reg signed [47:0] sx = 0, sy = 0;           // sums of x and y
-    reg signed [31:0] mx = 0, my = 0;           // means
-    reg signed [63:0] sxy = 0, sxx = 0;         // sums of the products, Q32.32
-    reg signed [63:0] pxy = 0, pxx = 0;         // products of the last point
-    reg pend = 0;                               // pxy / pxx hold a point not added yet
-    wire signed [31:0] dx = px - mx, dy = py - my;
+    reg [11:0] sx = 0;                  // up to 32 x 95
+    reg [10:0] sy = 0;                  // up to 32 x 63
+    reg [18:0] sxx = 0;
+    reg [17:0] sxy = 0;
 
-    // scale both sums down together until they fit the divider; the ratio stays the same
-    wire signed [63:0] sxy_s = sxy >>> 16, sxx_s = sxx >>> 16;
-    reg [4:0] sh = 0;
+    // the six products, one a clock
+    reg [2:0] k = 0;
+    reg [18:0] ma;
+    reg [17:0] mb;
+    always @ (*) begin
+        case (k)
+            0: begin ma = count; mb = sxy; end
+            1: begin ma = sx;    mb = sy;  end
+            2: begin ma = sxx;   mb = count; end
+            3: begin ma = sx;    mb = sx;  end
+            4: begin ma = sxx;   mb = sy;  end
+            default: begin ma = sx; mb = sxy; end
+        endcase
+    end
+    reg [36:0] p [0:5];
+    wire signed [31:0] num_m = $signed({1'b0, p[0][30:0]}) - $signed({1'b0, p[1][30:0]});
+    wire signed [31:0] den = $signed({1'b0, p[2][30:0]}) - $signed({1'b0, p[3][30:0]});
+    wire signed [31:0] num_c = $signed({1'b0, p[4][30:0]}) - $signed({1'b0, p[5][30:0]});
 
     always @ (posedge clk) begin
         div_go <= 0;
         done <= 0;
         case (state)
             IDLE: if (start) begin
-                sx <= 0; sy <= 0; sxy <= 0; sxx <= 0;
+                sx <= 0; sy <= 0; sxx <= 0; sxy <= 0;
                 idx <= 0;
-                pend <= 0;
                 ok <= 0;
                 state <= (count < 2) ? FIN : SUM;
             end
@@ -60,63 +73,35 @@ module Linear_Regression (
             SUM: begin
                 sx <= sx + px;
                 sy <= sy + py;
-                if (idx == count - 1) state <= MX;
+                sxx <= sxx + px * px;
+                sxy <= sxy + px * py;
+                k <= 0;
+                if (idx == count - 1) state <= MUL;
                 else idx <= idx + 1;
             end
 
-            MX: begin
-                div_go <= 1; div_a <= sx[31:0]; div_b <= {10'd0, count, 16'd0};
-                state <= MXW;
-            end
-            MXW: if (div_done) begin mx <= div_q; state <= MY; end
-
-            MY: begin
-                div_go <= 1; div_a <= sy[31:0]; div_b <= {10'd0, count, 16'd0};
-                state <= MYW;
-            end
-            MYW: if (div_done) begin my <= div_q; idx <= 0; state <= DEV; end
-
-            // one point a clock: multiply, then add on the next clock
-            DEV: begin
-                pxy <= dx * dy;
-                pxx <= dx * dx;
-                pend <= 1;
-                if (pend) begin sxy <= sxy + pxy; sxx <= sxx + pxx; end
-                if (idx == count - 1) state <= DEVW;
-                else idx <= idx + 1;
-            end
-            DEVW: begin
-                sxy <= sxy + pxy;
-                sxx <= sxx + pxx;
-                sh <= 0;
-                state <= FIT;
+            MUL: begin
+                p[k] <= ma * mb;
+                k <= k + 1;
+                if (k == 5) state <= DM;
             end
 
-            FIT: begin
-                if (sxx == 0) state <= FIN;             // all points in one column
-                else if (sxx_s > 64'sh7FFFFFFF || sxy_s > 64'sh7FFFFFFF || sxy_s < -64'sh80000000) begin
-                    sxx <= sxx >>> 1;
-                    sxy <= sxy >>> 1;
-                end
+            DM: begin
+                if (den <= 0) state <= FIN;             // all points in one column
                 else begin
-                    div_go <= 1; div_a <= sxy_s[31:0]; div_b <= sxx_s[31:0];
-                    state <= FITW;
+                    div_go <= 1; div_a <= num_m; div_b <= den;
+                    state <= DMW;
                 end
             end
-            FITW: if (div_done) begin
-                gradient <= div_q;
-                ok <= div_ok;
-                state <= CUT;
-            end
+            DMW: if (div_done) begin gradient <= div_q; ok <= div_ok; state <= DC; end
 
-            CUT: begin
-                pxy <= gradient * mx;                    // reused for gradient * mean_x
-                state <= FIN;
-                pend <= 0;
+            DC: begin
+                div_go <= 1; div_a <= num_c; div_b <= den;
+                state <= DCW;
             end
+            DCW: if (div_done) begin intercept <= div_q; ok <= ok && div_ok; state <= FIN; end
 
             FIN: begin
-                if (ok) intercept <= my - pxy[47:16];
                 done <= 1;
                 state <= IDLE;
             end

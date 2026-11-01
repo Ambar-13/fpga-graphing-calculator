@@ -88,15 +88,8 @@ module Graph2D_Mode (
     localparam PICK_NONE = 2'd0, PICK_CURVES = 2'd1, PICK_LIMITS = 2'd2;
 
     // states of the picture maker
-    localparam IDLE          = 4'd0;
-    localparam PICK_READ     = 4'd1;    // a click: read the samples there
-    localparam PICK_WAIT     = 4'd2;
-    localparam PICK_DIST     = 4'd3;    // how far each curve is
-    localparam PICK_DO       = 4'd4;    // choose the nearest curve
-    localparam ANALYSE_START = 4'd5;
-    localparam ANALYSE_WAIT  = 4'd6;
-    localparam DRAW_START    = 4'd7;
-    localparam DRAW_WAIT     = 4'd8;
+    localparam IDLE = 0, PICK_READ = 1, PICK_WAIT = 2, PICK_DIST = 3, PICK_DO = 4,
+               ANALYSE_START = 5, ANALYSE_WAIT = 6, DRAW_START = 7, DRAW_WAIT = 8;
 
     reg [3:0] state = IDLE;
     reg [3:0] next_state;

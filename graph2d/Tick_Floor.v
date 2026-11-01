@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-// Biggest multiple of step that is <= value, e.g. -5.3, step 2 -> -6
+// Biggest multiple of step that is <= value: -5.3 with step 2 gives -6
 // Works like long division (25 clocks).
 
 module Tick_Floor (
@@ -14,10 +14,7 @@ module Tick_Floor (
 );
 
     // states
-    localparam IDLE   = 2'd0;
-    localparam LOOP   = 2'd1;
-    localparam RESULT = 2'd2;
-    localparam FINISH = 2'd3;
+    localparam IDLE = 0, LOOP = 1, RESULT = 2, FINISH = 3;
 
     reg [1:0] state = IDLE;
     reg [1:0] next_state;

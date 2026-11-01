@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-// Turns a Q16.16 number into text, e.g. -12.375 -> "-12.375"
+// Turns a Q16.16 number into text: -12.375 -> "-12.375"
 // len = number of characters, read them with char_index.
 
 module Fixed_To_Text (
@@ -17,14 +17,8 @@ module Fixed_To_Text (
 );
 
     // states
-    localparam IDLE     = 3'd0;
-    localparam DABBLE   = 3'd1;   // integer part -> decimal digits
-    localparam FRAC     = 3'd2;   // fraction part -> decimal digits
-    localparam SIGN     = 3'd3;   // write "-"
-    localparam DIGITS   = 3'd4;   // write the integer digits
-    localparam POINT    = 3'd5;   // write "."
-    localparam DECIMALS = 3'd6;   // write the decimal digits
-    localparam FINISH   = 3'd7;
+    localparam IDLE = 0, DABBLE = 1, FRAC = 2, SIGN = 3, DIGITS = 4, POINT = 5, DECIMALS = 6,
+               FINISH = 7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

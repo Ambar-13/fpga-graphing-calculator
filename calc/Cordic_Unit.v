@@ -244,7 +244,7 @@ module Cordic_Unit (
                 endcase
             end
 
-            // ---- input scaling (ln, sqrt, polar) ----
+            // input scaling (ln, sqrt, polar)
             PRE1: begin
                 amag <= ain[31] ? -ain : ain;
                 bmag <= bin[31] ? -bin : bin;
@@ -327,7 +327,7 @@ module Cordic_Unit (
                 if (mcnt == 2) state <= after;
             end
 
-            // ---- sin / cos range reduction ----
+            // sin / cos range reduction
             SC_K: begin
                 k <= ($signed(p2[67:47]) + 21'sd1) >>> 1;     // (p2 + 2^47) >> 48
                 ma <= ($signed(p2[67:47]) + 21'sd1) >>> 1;
@@ -360,7 +360,7 @@ module Cordic_Unit (
                     si <= 0; at <= 36'sd843314857;
             end
 
-            // ---- circular steps (sin/cos rotation, polar vectoring) ----
+            // circular steps (sin/cos rotation, polar vectoring)
             ITER_C: begin
                 ph <= !ph;
                 if (!ph) sn <= jn;
@@ -412,7 +412,7 @@ module Cordic_Unit (
                 state <= FINISH;
             end
 
-            // ---- exp / sinh / cosh ----
+            // exp / sinh / cosh
             EH_N: begin
                 k <= ($signed(p2[67:46]) + 22'sd1) >>> 1;     // (p2 + 2^46) >> 47
                 ma <= ($signed(p2[67:46]) + 22'sd1) >>> 1;
@@ -462,7 +462,7 @@ module Cordic_Unit (
                 state <= FIT;
             end
 
-            // ---- ln ----
+            // ln
             LN_P1: begin
                 ma <= sh;
                 mb <= LN2_30;
@@ -478,7 +478,7 @@ module Cordic_Unit (
                 state <= FIT;
             end
 
-            // ---- sqrt ----
+            // sqrt
             SQ_P1: begin
                 ma <= x;
                 mb <= AH_INV30;
@@ -491,7 +491,7 @@ module Cordic_Unit (
                 state <= RD1;
             end
 
-            // ---- polar ----
+            // polar
             PO_P1: begin
                 ma <= x;
                 mb <= K30;
@@ -512,7 +512,7 @@ module Cordic_Unit (
             end
             PO_P4: state <= (rs != 0) ? RD1 : FIT;
 
-            // ---- round f0 off by rs bits ----
+            // round f0 off by rs bits
             // round g off by rs bits, one bit per clock: ((g >> (rs-1)) + 1) >> 1
             RD1: begin
                 if (rs > 1) begin
@@ -525,7 +525,7 @@ module Cordic_Unit (
                 end
             end
 
-            // ---- range check, then out ----
+            // range check, then out
             FIT: begin
                 fsel <= (md == 1) ? f0 : g;
                 state <= FIT2;

@@ -25,14 +25,8 @@ module Graph2D_Peak (
 );
 
     // states
-    localparam IDLE   = 3'd0;
-    localparam CHECK  = 3'd1;   // middle and the two test points
-    localparam ASK1   = 3'd2;   // f at the left point
-    localparam WAIT1  = 3'd3;
-    localparam ASK2   = 3'd4;   // f(right point)
-    localparam WAIT2  = 3'd5;
-    localparam DECIDE = 3'd6;   // keep the better side
-    localparam FINISH = 3'd7;
+    localparam IDLE = 0, CHECK = 1, ASK1 = 2, WAIT1 = 3, ASK2 = 4, WAIT2 = 5, DECIDE = 6,
+               FINISH = 7;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;

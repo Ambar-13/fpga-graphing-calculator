@@ -326,7 +326,7 @@ module Evaluator (
                 state <= PUT;
             end
 
-            // ---- waits on the shared units ----
+            // waits on the shared units
             MULW: begin
                 mcnt <= mcnt + 1;
                 if (mcnt == 3) begin
@@ -354,7 +354,7 @@ module Evaluator (
                 end
             endcase
 
-            // ---- power: whole exponents by repeated squaring, others as e^(b ln a) ----
+            // power: whole exponents by repeated squaring, others as e^(b ln a)
             P_LOOP: begin
                 if (pe == 0) state <= P_END;
                 else if (pe[0]) begin
@@ -399,7 +399,7 @@ module Evaluator (
                 else give(0, 0);
             end
 
-            // ---- write the result back to the stack ----
+            // write the result back to the stack
             PUT: begin
                 case (rsel)
                     R_ALU:   begin sv[dst] <= alu[31:0]; sok[dst] <= aok; end

@@ -54,19 +54,19 @@ module My_Top_Module (
     wire [4:0] press = tick ? (b2 & ~bt) : 5'd0;       // one pulse per press
     wire [15:0] flip = s2 ^ s3;
 
-    // ---------------- mode ----------------
+    // mode
     localparam M_2D = 0, M_3D = 1, M_DATA = 2;
     wire [1:0] want_mode = s2[15] ? M_DATA : s2[14] ? M_3D : M_2D;
     reg [1:0] mode = M_2D;
-    wire g2_busy, g3_busy;
+    wire g2_busy, g3_busy, dm_busy;
     // a mode lets go of the engine and the drawing unit only when it is idle
     always @ (posedge sclk)
-        if (want_mode != mode && !(mode == M_2D && g2_busy) && !(mode == M_3D && g3_busy))
+        if (want_mode != mode && !(mode == M_2D && g2_busy) && !(mode == M_3D && g3_busy) && !(mode == M_DATA && dm_busy))
             mode <= want_mode;
     wire is2 = (mode == M_2D), is3 = (mode == M_3D);
     wire pre = s2[11];
 
-    // ---------------- mouse ----------------
+    // mouse
     wire [7:0] m_px;
     wire [5:0] m_py;
     wire [3:0] m_pz;
@@ -111,7 +111,7 @@ module My_Top_Module (
     wire m_right_scr = (mx >= 96);
     wire [7:0] mx_r = mx - 8'd96;            // column on the right screen
 
-    // ---------------- engine ----------------
+    // engine
     wire ev_start, ev_valid, ev_eq, ev_done, rf_we, aux_start, aux_v0, aux_v1, aux_v2, aux_done, ebusy;
     wire [3:0] ev_slot;
     wire signed [31:0] ev_x, ev_y, ev_z, ev_value, aux_a, aux_b, aux_r0, aux_r1, aux_r2;
@@ -147,6 +147,10 @@ module My_Top_Module (
     assign rf_wdata = g3_rf_wdata;
     wire dm_div_go;
     wire signed [31:0] dm_div_a, dm_div_b;
+    wire dm_go;
+    wire [2:0] dm_cmd;
+    wire signed [11:0] dm_x0, dm_y0, dm_x1, dm_y1;
+    wire [7:0] dm_col;
     wire isd = (mode == M_DATA);
     assign aux_start = is3 ? g3_aux_start : isd ? dm_div_go : d_div_go;
     assign aux_op    = is3 ? g3_aux_op : 3'd0;
@@ -162,7 +166,7 @@ module My_Top_Module (
         .aux_r0(aux_r0), .aux_r1(aux_r1), .aux_r2(aux_r2), .aux_v0(aux_v0), .aux_v1(aux_v1), .aux_v2(aux_v2),
         .aux_done(aux_done), .busy(ebusy));
 
-    // ---------------- typed formulas and the parser ----------------
+    // typed formulas and the parser
     // demo formulas: 2D and 3D at start, then btnC + btnU (or the 2D preset key) for the next 2D set
     reg [9:0] startup = 0;
     always @ (posedge sclk) if (startup != 10'h3FF) startup <= startup + 1;
@@ -214,7 +218,7 @@ module My_Top_Module (
         end
     end
 
-    // ---------------- 2D mode ----------------
+    // 2D mode
     // tool keys from switch flips (placeholder codes, as in Graph2D_Mode)
     reg k2_valid = 0;
     reg [7:0] k2_code = 0;
@@ -266,7 +270,7 @@ module My_Top_Module (
         end
     end
 
-    // ---------------- 3D mode ----------------
+    // 3D mode
     reg k3_valid = 0;
     reg [7:0] k3_code = 0;
     reg m3_valid = 0, m3_right = 0;
@@ -322,18 +326,19 @@ module My_Top_Module (
         .z_raddr(z_raddr), .z_rdata(z_rdata), .building(building), .busy(g3_busy),
         .view_yaw(yaw), .view_pitch(pitch), .slots_on(slots_on));
 
-    // ---------------- drawing unit and the right screen's picture ----------------
+    // drawing unit and the right screen's picture
     wire we;
     wire [12:0] wa;
     wire [7:0] wd;
     wire pflip;
     wire [9:0] faddr_d, faddr_t;
     wire [7:0] fdata_d, fdata_t;
-    Draw_Unit du (.clk(sclk), .go(is3 ? d3_go : q2_go), .cmd(is3 ? d3_cmd : q2_cmd), .busy(d_busy),
-        .x0(is3 ? d3_x0 : q2_x0), .y0(is3 ? d3_y0 : q2_y0), .x1(is3 ? d3_x1 : q2_x1), .y1(is3 ? d3_y1 : q2_y1),
+    Draw_Unit du (.clk(sclk), .go(is3 ? d3_go : isd ? dm_go : q2_go), .cmd(is3 ? d3_cmd : isd ? dm_cmd : q2_cmd), .busy(d_busy),
+        .x0(is3 ? d3_x0 : isd ? dm_x0 : q2_x0), .y0(is3 ? d3_y0 : isd ? dm_y0 : q2_y0),
+        .x1(is3 ? d3_x1 : isd ? dm_x1 : q2_x1), .y1(is3 ? d3_y1 : isd ? dm_y1 : q2_y1),
         .x2(d3_x2), .y2(d3_y2), .d0(d3_d0), .d1(d3_d1), .d2(d3_d2),
         .k0(d3_k0), .k1(d3_k1), .k2(d3_k2), .klim(d3_klim),
-        .col(is3 ? d3_col : q2_col), .ch(is3 ? d3_ch : q2_ch),
+        .col(is3 ? d3_col : isd ? dm_col : q2_col), .ch(is3 ? d3_ch : q2_ch),
         .use_depth(is3 && d3_depth), .use_clip(is3 && d3_clip),
         .we(we), .wa(wa), .wd(wd), .flip(pflip), .font_addr(faddr_d), .font_data(fdata_d),
         .div_go(d_div_go), .div_a(d_div_a), .div_b(d_div_b), .div_done(aux_done), .div_q(aux_r0), .div_ok(aux_v0),
@@ -342,29 +347,27 @@ module My_Top_Module (
     Font_Rom fr (.clk(sclk), .addr_a(faddr_t), .data_a(fdata_t), .addr_b(faddr_d), .data_b(fdata_d));
 
     wire [12:0] pix_r;
-    wire [6:0] xr = pix_r % 96;
-    wire [5:0] yr = pix_r / 96;
     wire [7:0] picture;
     Picture_Memory pm (.clk(sclk), .we(we), .waddr(wa), .wdata(wd), .flip(pflip), .raddr(pix_r), .rdata(picture));
 
-    // ---------------- data mode (draws its own pixels) ----------------
+    // data mode
     // the debounced buttons, brought over to 50 MHz; a change is a click or a let-go
     reg [2:0] bl = 0, br = 0;
     always @ (posedge sclk) begin
         bl <= {bl[1:0], m_l};
         br <= {br[1:0], m_r};
     end
-    wire [7:0] data_col;
     wire signed [31:0] fit_m, fit_c;
     wire fit_ok;
     Data_Mode dm (.clk(sclk), .active(isd), .pointer_x(mx_r), .pointer_y(my),
         .left_mouse_btn(bl[1]), .right_mouse_btn(br[1]), .mouse_btn_event((bl[2] != bl[1]) || (br[2] != br[1])),
-        .screen_x(xr), .screen_y(yr), .color(data_col),
+        .busy(dm_busy), .d_go(dm_go), .d_cmd(dm_cmd), .d_x0(dm_x0), .d_y0(dm_y0), .d_x1(dm_x1), .d_y1(dm_y1),
+        .d_col(dm_col), .d_busy(d_busy),
         .div_go(dm_div_go), .div_a(dm_div_a), .div_b(dm_div_b),
         .div_done(isd && aux_done), .div_q(aux_r0), .div_ok(aux_v0),
         .gradient(fit_m), .intercept(fit_c), .fit_ok(fit_ok));
 
-    // ---------------- left screen: typed formulas, two rows per slot pair ----------------
+    // left screen: typed formulas, two rows per slot pair
     wire t_on, t_cur, t_mark, t_dot;
     wire [7:0] t_dotcol;
     wire [3:0] row_a = is3 ? 4'd3 : 4'd0, row_b = is3 ? 4'd4 : 4'd1;
@@ -375,13 +378,13 @@ module My_Top_Module (
         .d_errpos(d_errpos), .font_addr(faddr_t), .font_data(fdata_t),
         .px(x), .py(y[3:0]), .on(t_on), .cursor(t_cur), .mark(t_mark), .dot(t_dot), .dot_col(t_dotcol));
 
-    // ---------------- OLEDs ----------------
+    // OLEDs
     reg [15:0] palette [0:255];
     initial $readmemh("palette.mem", palette);
     wire cur_l = cur_on[0] && m_px < 96, cur_r = cur_on[0] && m_px >= 96;
     wire [7:0] left_px = cur_l ? cur_col : (y >= 32 || mode == M_DATA) ? 8'hFF :
                          t_dot ? t_dotcol : (t_mark || t_on || t_cur) ? 8'h00 : 8'hFF;
-    wire [7:0] right_px = cur_r ? cur_col : (mode == M_DATA) ? data_col : picture;
+    wire [7:0] right_px = cur_r ? cur_col : picture;
 
     reg [2:0] cdiv = 0;
     reg clk6p25m = 0;
@@ -404,7 +407,7 @@ module My_Top_Module (
         .cs(JC[0]), .sdin(JC[1]), .sclk(JC[3]), .d_cn(JC[4]), .resn(JC[5]), .vccen(JC[6]), .pmoden(JC[7]));
     assign JC[2] = 1'b0;
 
-    // ---------------- LEDs and 7-segment ----------------
+    // LEDs and 7-segment
     reg [22:0] bhold = 0;                   // keeps LED 0 on a moment after a 3D build
     always @ (posedge sclk) bhold <= building ? 23'h7FFFFF : (bhold != 0) ? bhold - 1 : 0;
     reg last_bad = 0;                       // the last formula parsed had an error

@@ -60,16 +60,8 @@ module Graph2D_Analyser (
 );
 
     // states
-    localparam IDLE         = 4'd0;
-    localparam SAMPLE_START = 4'd1;
-    localparam SAMPLE_WAIT  = 4'd2;
-    localparam SCAN_START   = 4'd3;
-    localparam SCAN_WAIT    = 4'd4;
-    localparam INT_START    = 4'd5;
-    localparam INT_WAIT     = 4'd6;
-    localparam TRACE_START  = 4'd7;
-    localparam TRACE_WAIT   = 4'd8;
-    localparam FINISH       = 4'd9;
+    localparam IDLE = 0, SAMPLE_START = 1, SAMPLE_WAIT = 2, SCAN_START = 3, SCAN_WAIT = 4,
+               INT_START = 5, INT_WAIT = 6, TRACE_START = 7, TRACE_WAIT = 8, FINISH = 9;
 
     reg [3:0] state = IDLE;
     reg [3:0] next_state;

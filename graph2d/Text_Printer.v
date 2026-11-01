@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-// Draws a number with up to 2 letters in front, e.g. "x=1.25"
+// Draws a number with up to 2 letters in front, like "x=1.25"
 // two = 1: "x,y" (crossing labels). invalid = 1: "--".
 
 module Text_Printer (
@@ -38,18 +38,11 @@ module Text_Printer (
 );
 
     // states
-    localparam IDLE      = 4'd0;
-    localparam CONVERT_A = 4'd1;   // number -> text
-    localparam WAIT_A    = 4'd2;
-    localparam CONVERT_B = 4'd3;   // second number -> text
-    localparam WAIT_B    = 4'd4;
-    localparam PLACE     = 4'd5;   // work out where the text starts
-    localparam BOX       = 4'd6;   // white box behind it
-    localparam CHARS     = 4'd7;   // one character at a time
-    localparam FINISH    = 4'd8;
+    localparam IDLE = 0, CONVERT_A = 1, WAIT_A = 2, CONVERT_B = 3, WAIT_B = 4, PLACE = 5, BOX = 6,
+               CHARS = 7, FINISH = 8;
 
-    localparam CMD_RECT = 3'd4;
-    localparam CMD_CHAR = 3'd5;
+    localparam CMD_RECT = 4;
+    localparam CMD_CHAR = 5;
     localparam WHITE = 8'hFF;
 
     reg [3:0] state = IDLE;
