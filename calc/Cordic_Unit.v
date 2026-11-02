@@ -29,7 +29,7 @@ module Cordic_Unit (
 
     localparam signed [47:0] K30 = 652032874, AH_INV30 = 1296540104, LN2_30 = 744261118,
                              HALFPI46 = 48'sd110534964875444, LN2_46 = 48'sd48775896626292,
-                             TWO_OVER_PI32 = 2734261102, INV_LN2_31 = 3098164009,
+                             TWO_OVER_PI32 = 48'sd2734261102, INV_LN2_31 = 48'sd3098164009,
                              DEG2RAD32 = 74961321, INV90_32 = 47721859, RAD2DEG18 = 15019745,
                              DEG90 = 5898240;
     localparam signed [35:0] PI30 = 36'sd3373259426;
