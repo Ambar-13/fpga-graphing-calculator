@@ -87,7 +87,8 @@ module Draw_Unit (
     reg signed [11:0] lo01 = 0, lo2 = 0, hi01 = 0, hi2 = 0, ylo01 = 0, ylo2 = 0, yhi01 = 0, yhi2 = 0;
     reg signed [24:0] area = 0;
     reg signed [12:0] ea0 = 0, ea1 = 0, ea2 = 0, eb0 = 0, eb1 = 0, eb2 = 0;
-    reg signed [26:0] e0 = 0, e1 = 0, e2 = 0, r0 = 0, r1 = 0, r2 = 0;
+    (* use_dsp = "yes" *) reg signed [26:0] e0 = 0, e1 = 0, e2 = 0;    // edge sums, stepped every pixel
+    reg signed [26:0] r0 = 0, r1 = 0, r2 = 0;
     reg signed [31:0] inv = 0;
     reg signed [55:0] ddx = 0, ddy = 0, dkx = 0, dky = 0, dz = 0, kz = 0, dzr = 0, kzr = 0;
     // products for the setup, a batch at a time: opa x opb -> DR, operands picked by phase and number

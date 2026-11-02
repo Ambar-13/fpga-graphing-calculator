@@ -33,8 +33,8 @@ module Graph2D_Integral (
     reg signed [31:0] lo = 0;            // the smaller limit
     reg [32:0] width = 0;                // b - a, always positive
     reg [7:0] k = 0;                     // 0 to 128
-    reg [40:0] step_sum = 0;             // width * k (add width each time)
-    reg signed [47:0] sum = 0;
+    (* use_dsp = "yes" *) reg [40:0] step_sum = 0;      // width * k (add width each time)
+    (* use_dsp = "yes" *) reg signed [47:0] sum = 0;
     reg bad = 0;                         // 1 if f was undefined somewhere
     reg signed [31:0] f = 0;
     reg f_ok = 0;

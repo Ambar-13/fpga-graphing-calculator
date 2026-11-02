@@ -273,7 +273,7 @@ module Graph2D_Mode (
     reg signed [32:0] click_y = 0, near = 0;
     // how far each curve is from the click (kept in registers: ready in PICK_DO)
     wire signed [31:0] f1v = smp_rdata[31:0], f2v = smp_rdata[64:33], f3v = smp_rdata[97:66];
-    wire signed [32:0] d1 = f1v - click_y, d2 = f2v - click_y, d3 = f3v - click_y;
+    (* use_dsp = "yes" *) wire signed [32:0] d1 = f1v - click_y, d2 = f2v - click_y, d3 = f3v - click_y;
     reg signed [32:0] dist1 = 0, dist2 = 0, dist3 = 0;
     reg ok1 = 0, ok2 = 0, ok3 = 0;
     always @ (posedge clk) begin

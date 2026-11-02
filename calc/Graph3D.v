@@ -370,7 +370,7 @@ module Graph3D (
         endcase
     endfunction
     reg [5:0] tn = 0;
-    reg signed [37:0] acc = 0;
+    (* use_dsp = "yes" *) reg signed [37:0] acc = 0;
     wire [11:0] ct = cterm(tn);
     wire [3:0] t_dst = ct[10:7], t_src = ct[6:3];
     wire signed [37:0] t_val = (t_src == 12) ? ca : (t_src == 13) ? cb : (t_src == 14) ? cc : fv[t_src];

@@ -61,7 +61,7 @@ module Cordic_Unit (
     end
 
     // CORDIC registers
-    reg signed [35:0] x = 0, y = 0, z = 0;
+    (* use_dsp = "yes" *) reg signed [35:0] x = 0, y = 0, z = 0;
     reg signed [35:0] lx = 0, ly = 0, lz = 0;
     reg ld = 0, run = 0, hyp = 0;
     reg [5:0] nxt = 0;

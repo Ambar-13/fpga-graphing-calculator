@@ -64,7 +64,7 @@ module Graph2D_Sampler (
 
     wire signed [31:0] newer_v = newer[31:0];
     wire signed [31:0] older_v = older[31:0];
-    wire signed [44:0] diff = newer_v - older_v;
+    (* use_dsp = "yes" *) wire signed [44:0] diff = newer_v - older_v;
 
     // dividing by the distance: shift left by (15 or 16) - pw_shift
     wire [4:0] e = two_pixels ? 15 : 16;

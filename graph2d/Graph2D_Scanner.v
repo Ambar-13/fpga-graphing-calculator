@@ -75,18 +75,18 @@ module Graph2D_Scanner (
     wire signed [31:0] va0 = a0[31:0], va1 = a1[31:0], vb0 = b0[31:0], vb1 = b1[31:0];
 
     // changes between columns
-    wire signed [32:0] d_now  = v0 - v1;        // c-1 -> c
-    wire signed [32:0] d_prev = v1 - v2;        // c-2 -> c-1
-    wire signed [32:0] da = va0 - va1;
-    wire signed [32:0] db = vb0 - vb1;
+    (* use_dsp = "yes" *) wire signed [32:0] d_now  = v0 - v1;        // c-1 -> c
+    (* use_dsp = "yes" *) wire signed [32:0] d_prev = v1 - v2;        // c-2 -> c-1
+    (* use_dsp = "yes" *) wire signed [32:0] da = va0 - va1;
+    (* use_dsp = "yes" *) wire signed [32:0] db = vb0 - vb1;
     wire small_now  = (d_now  < screen_h) && (d_now  > -screen_h);
     wire small_prev = (d_prev < screen_h) && (d_prev > -screen_h);
     wire small_a    = (da < screen_h) && (da > -screen_h);
     wire small_b    = (db < screen_h) && (db > -screen_h);
 
     // differences f_a - f_b for crossings
-    wire signed [32:0] g0 = va0 - vb0;
-    wire signed [32:0] g1 = va1 - vb1;
+    (* use_dsp = "yes" *) wire signed [32:0] g0 = va0 - vb0;
+    (* use_dsp = "yes" *) wire signed [32:0] g1 = va1 - vb1;
 
     // roots (job 0)
     wire root_ok    = (c >= 1) && w0[32] && w1[32] && small_now;

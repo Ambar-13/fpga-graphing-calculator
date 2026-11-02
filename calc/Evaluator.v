@@ -92,9 +92,9 @@ module Evaluator (
     reg b_int = 0, a_pos = 0, a_zero = 0, b_pos = 0, t_hi = 0, t_lo = 0;
     reg [1:0] csel = 0, cpost = 0, aop = 0;
     reg is_alu = 0;
-    wire signed [32:0] sum = {oa[31], oa} + {ob[31], ob};
+    (* use_dsp = "yes" *) wire signed [32:0] sum = {oa[31], oa} + {ob[31], ob};
     wire signed [32:0] dif = {oa[31], oa} - {ob[31], ob};
-    reg signed [32:0] alu = 0;
+    (* use_dsp = "yes" *) reg signed [32:0] alu = 0;
     reg aok = 0;
 
     // result: written back to the stack in PUT

@@ -51,7 +51,7 @@ module Graph2D_Trace (
 
     // slope = (f(x + h) - f(x - h)) x 128
     wire signed [31:0] f_minus = eval_value;
-    wire signed [40:0] diff = f_plus - f_minus;
+    (* use_dsp = "yes" *) wire signed [40:0] diff = f_plus - f_minus;
     wire signed [40:0] s = diff <<< 7;
     wire fits = (s[40:31] == 0) || (s[40:31] == 10'h3FF);   // top bits all 0s or all 1s
 

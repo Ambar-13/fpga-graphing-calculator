@@ -163,7 +163,7 @@ module Graph2D_Renderer (
             TAN_RIGHT:  begin cv_x = 0;               cv_y = tan_y; end
         endcase
     end
-    reg signed [32:0] dx = 0, dy = 0;
+    (* use_dsp = "yes" *) reg signed [32:0] dx = 0, dy = 0;
     wire signed [32:0] col_c = (dx >>> pw_shift) + 48;
     wire signed [32:0] row_c = 32 - (dy >>> pw_shift);
     reg signed [11:0] col_w = 0, row_w = 0;

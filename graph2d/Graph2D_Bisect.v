@@ -34,7 +34,7 @@ module Graph2D_Bisect (
     reg [2:0] state = IDLE;
     reg [2:0] next_state;
 
-    reg signed [31:0] lo = 0, hi = 0, mid = 0;
+    (* use_dsp = "yes" *) reg signed [31:0] lo = 0, hi = 0, mid = 0;
     reg lo_neg = 0;
     reg [4:0] rounds = 0;
     reg last = 0;                    // 1 in the final round
