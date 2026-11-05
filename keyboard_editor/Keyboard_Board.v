@@ -1,25 +1,18 @@
 `timescale 1ns/1ps
-module Keyboard_Editor_Top(input clk,input [15:0] sw,
+// The keyboard board: keyboard, equation editor and its screen. Every formula that passes the
+// parser goes down the link to the graph board, one step a packet, then a packet saying it is done.
+module Keyboard_Board(input clk,input on,input clear,
  input btnC,btnU,btnD,btnL,btnR,input PS2Clk,PS2Data,
- output [7:0] JB,output [15:0] led);
- // SW15 clears all equations. Power-up reset lasts approximately 0.65 ms.
+ input frame_begin,input [12:0] pixel_index,output [15:0] colour,
+ output link_tx,output [15:0] led);
+ // clear wipes all equations. Power-up reset lasts about 1.3 ms.
  reg [15:0] startup=0;
  (* ASYNC_REG="TRUE" *) reg [1:0] rs=0;
  always @(posedge clk) begin
    if(startup!=16'hFFFF)startup<=startup+1;
-   rs<={rs[0],sw[15]};
+   rs<={rs[0],clear};
  end
- wire reset=startup!=16'hFFFF || rs[1];
- wire oled_raw,oled_clk;
- (* KEEP_HIERARCHY="yes" *) flexible_clock oled_divider(clk,32'd7,oled_raw);
- BUFG oled_clock_buffer(.I(oled_raw),.O(oled_clk));
- wire [12:0] pixel_index;
- wire [15:0] colour;
- wire frame_begin;
- Oled_Display display(.clk(oled_clk),.reset(reset),.frame_begin(frame_begin),
-  .sending_pixels(),.sample_pixel(),.pixel_index(pixel_index),.pixel_data(colour),
-  .cs(JB[0]),.sdin(JB[1]),.sclk(JB[3]),.d_cn(JB[4]),.resn(JB[5]),.vccen(JB[6]),.pmoden(JB[7]));
- assign JB[2]=0;
+ wire reset=startup!=16'hFFFF || rs[1] || !on;
  reg [2:0] fs=0;
  always @(posedge clk) fs<={fs[1:0],frame_begin};
  wire frame_tick=fs[1] && !fs[2];
@@ -30,13 +23,13 @@ module Keyboard_Editor_Top(input clk,input [15:0] sw,
  (* ASYNC_REG="TRUE" *) reg [4:0] b1=0,b2=0;
  reg [4:0] stable=0,press=0;
  reg [4:0] debounce[0:4];
- reg [16:0] ms_count=0;
+ reg [15:0] ms_count=0;
  integer k;
  always @(posedge clk) begin
    b1<={btnC,btnU,btnD,btnL,btnR};b2<=b1;press<=0;
    if(reset) begin
      ms_count<=0;stable<=0;for(k=0;k<5;k=k+1)debounce[k]<=0;
-   end else if(ms_count==99999) begin
+   end else if(ms_count==49999) begin
      ms_count<=0;
      for(k=0;k<5;k=k+1) begin
        if(b2[k]==stable[k])debounce[k]<=0;
@@ -96,11 +89,19 @@ module Keyboard_Editor_Top(input clk,input [15:0] sw,
   .changed(changed),.slot(slot),.length(length),.cursor(cursor),.status(status),
   .read_index(read_index),.read_token(read_token),.submit(submit),.export_length(export_length),
   .export_index(export_index),.export_token(export_token),.accepted(accepted));
- // Use the team's actual parser as a local syntax check. No graph engine is instantiated.
- // Exported snapshot stays unchanged while this parser reads it.
- Parser syntax_check(.clk(clk),.start(submit),.slot({1'b0,slot}),.busy(),
+ // The exported snapshot stays unchanged while the parser reads it. The parser waits for the link.
+ wire pw_we,parse_blank,link_busy;
+ wire [9:0] pw_addr;
+ wire [39:0] pw_data;
+ wire [3:0] done_slot;
+ Parser parser(.clk(clk),.start(submit),.slot({1'b0,slot}),.hold(link_busy || pw_we),.busy(),
   .t_slot(),.t_idx(export_index),.t_tok(export_token),.t_len(export_length),
-  .pw_we(),.pw_addr(),.pw_data(),.done(parse_done),.done_slot(),.bad(parse_bad),.blank(),.bad_pos());
+  .pw_we(pw_we),.pw_addr(pw_addr),.pw_data(pw_data),.done(parse_done),.done_slot(done_slot),
+  .bad(parse_bad),.blank(parse_blank),.bad_pos());
+ // packet: 1 = a step {address, step}, 2 = done {slot, bad, blank}
+ Link_Tx link(.clk(clk),.go(pw_we || parse_done),
+  .packet(pw_we ? {8'd1,6'd0,pw_addr,pw_data} : {8'd2,4'd0,done_slot,6'd0,parse_bad,parse_blank,40'd0}),
+  .busy(link_busy),.tx(link_tx));
  Equation_Display screen(.clk(clk),.reset(reset),.refresh(changed || toolbar_changed),.frame_tick(frame_tick),
   .length(length),.cursor(cursor),.slot(slot),.status(status),.page(page),.choice(choice),
   .read_index(read_index),.read_token(read_token),.pixel_index(pixel_index),.pixel_colour(colour),.busy(display_busy));

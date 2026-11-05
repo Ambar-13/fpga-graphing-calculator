@@ -1,11 +1,13 @@
 `timescale 1ns / 1ps
 
-// The PS/2 mouse across both screens: x is 0-191 (left screen 0-95, right 96-191), y is 0-63.
+// The PS/2 mouse on the graph screen: x is 0-95, y is 0-63. off keeps the driver quiet (the
+// keyboard board has its keyboard on these pins).
 // Clicks are debounced; btn_event is high for one clock when any button is pressed or let go.
 // It also says whether a screen pixel is part of the cursor, and its colour. Runs at 100 MHz.
 
 module Mouse_Cursor (
     input clk,
+    input off,
     inout ps2_clk,
     inout ps2_data,
     output [7:0] pointer_x,
@@ -35,9 +37,10 @@ module Mouse_Cursor (
     reg setmax_x = 0, setmax_y = 0;
     reg [1:0] init = 0;
     always @ (posedge clk) begin
-        if (init == 0) begin
+        if (off) init <= 0;
+        else if (init == 0) begin
             setmax_x <= 1;
-            setting <= 12'd191 << SLOW;
+            setting <= 12'd95 << SLOW;
             init <= 1;
         end
         else if (init == 1) begin
@@ -53,7 +56,7 @@ module Mouse_Cursor (
     end
 
     MouseCtl mouse (
-        .clk(clk), .rst(1'b0), .xpos(read_x), .ypos(read_y), .zpos(pointer_z),
+        .clk(clk), .rst(off), .xpos(read_x), .ypos(read_y), .zpos(pointer_z),
         .left(raw_left), .middle(raw_middle), .right(raw_right), .new_event(mouse_event),
         .value(setting), .setx(1'b0), .sety(1'b0), .setmax_x(setmax_x), .setmax_y(setmax_y),
         .ps2_clk(ps2_clk), .ps2_data(ps2_data)

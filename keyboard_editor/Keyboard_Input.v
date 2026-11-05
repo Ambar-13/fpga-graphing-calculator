@@ -155,7 +155,7 @@ module Keyboard_Input(
             if (bit_count != 0)
                 timeout <= timeout + 1'b1;
 
-            if (timeout == 19'd200000) begin
+            if (timeout == 19'd100000) begin
                 bit_count <= 0;
                 timeout <= 0;
                 fault <= 1;

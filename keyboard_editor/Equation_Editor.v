@@ -6,7 +6,7 @@
 module Equation_Editor(input clk,reset,input event_valid,input [7:0] event_code,
  input display_busy,input parse_done,parse_bad,
  output ready,output reg changed=0,output reg [2:0] slot=0,
- output reg [6:0] length=0,cursor=0,output reg [3:0] status=0,
+ output reg [6:0] length=0,output reg [6:0] cursor=0,output reg [3:0] status=0,
  input [5:0] read_index,output [7:0] read_token,
  output reg submit=0,output reg [5:0] export_length=0,
  input [4:0] export_index,output reg [7:0] export_token=0,

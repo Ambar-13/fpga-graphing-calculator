@@ -44,7 +44,7 @@ module Equation_Display(input clk,reset,input refresh,input frame_tick,
  reg [4:0] ci=0;
  reg [2:0] gx=0,gy=0;
  reg [9:0] font_base=0;
- (* rom_style="distributed" *) reg [7:0] font[0:639];
+ reg [7:0] font[0:639];
  initial $readmemh("font.mem",font);
  (* ram_style="block" *) reg [2:0] picture[0:16383];
  reg front=0,shown=0;

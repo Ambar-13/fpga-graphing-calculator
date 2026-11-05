@@ -9,6 +9,7 @@ module Parser (
     input clk,
     input start,
     input [3:0] slot,
+    input hold,                     // stop here until the last step has gone out
     output busy,
 
     // tokens of the slot being parsed
@@ -36,11 +37,11 @@ module Parser (
                LPAR = 8'hFF;
     localparam PI = 32'h0003243F, E = 32'h0002B7E1;
 
-    localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7;
+    localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7, ERR2 = 8;
     // what the last thing was: nothing yet, '(' (or a function), an operator, a value
     localparam P_NONE = 0, P_OPEN = 1, P_OP = 2, P_VAL = 3;
 
-    reg [2:0] state = IDLE;
+    reg [3:0] state = IDLE;
     reg [3:0] s = 0;
     reg [5:0] i = 0;                // token index
     reg [5:0] n = 0;                // steps written
@@ -118,7 +119,7 @@ module Parser (
     always @ (posedge clk) begin
         pw_we <= 0;
         done <= 0;
-        case (state)
+        if (!hold) case (state)
             IDLE: if (start) begin
                 s <= slot;
                 i <= 0;
@@ -291,6 +292,10 @@ module Parser (
                 pw_we <= 1;
                 pw_addr <= {s, 6'd0};
                 pw_data <= 0;
+                state <= ERR2;
+            end
+
+            ERR2: begin
                 done <= 1;
                 done_slot <= s;
                 bad <= 1;
