@@ -17,7 +17,7 @@
 //   sw[15] data mode, else sw[14] 3D mode, else 2D mode.   sw[11] the menu preview of that mode.
 //   sw[13] degrees.
 //   2D: buttons pan, sw[12] up/down zoom; flip sw[0] trace, sw[1] roots, sw[2] intersect,
-//       sw[3] tangent, sw[4] integral, sw[5] reset view, sw[6] clear tools. btnC = click at the trace.
+//       sw[3] tangent, sw[5] reset view, sw[6] clear tools. btnC = click at the trace.
 //   3D: buttons turn and tilt, btnC reset view; flip sw[0] spin, sw[2] intersections, sw[5] range box;
 //       sw[3] buttons pan instead, sw[4] up/down zoom instead.
 // Keyboard board: type, F1-F7 pick the formula, Enter sends it, F8 and the buttons use the toolbar,
@@ -149,17 +149,15 @@ module My_Top_Module (
     assign rf_we    = is3 && g3_rf_we;
     assign rf_addr  = g3_rf_addr;
     assign rf_wdata = g3_rf_wdata;
-    wire dm_div_go;
-    wire signed [31:0] dm_div_a, dm_div_b;
     wire dm_go;
     wire [2:0] dm_cmd;
     wire signed [11:0] dm_x0, dm_y0, dm_x1, dm_y1;
     wire [7:0] dm_col;
     wire isd = (mode == M_DATA);
-    assign aux_start = is3 ? g3_aux_start : isd ? dm_div_go : d_div_go;
+    assign aux_start = is3 ? g3_aux_start : d_div_go;
     assign aux_op    = is3 ? g3_aux_op : 3'd0;
-    assign aux_a     = is3 ? g3_aux_a : isd ? dm_div_a : d_div_a;
-    assign aux_b     = is3 ? g3_aux_b : isd ? dm_div_b : d_div_b;
+    assign aux_a     = is3 ? g3_aux_a : d_div_a;
+    assign aux_b     = is3 ? g3_aux_b : d_div_b;
 
     Calc_Engine eng (.clk(sclk), .deg(s2[13]), .ans(32'sd0),
         .ev_start(ev_start), .ev_slot(ev_slot), .ev_x(ev_x), .ev_y(ev_y), .ev_z(ev_z),
@@ -197,19 +195,19 @@ module My_Top_Module (
     reg k2_valid = 0;
     reg [7:0] k2_code = 0;
     always @ (posedge sclk) begin
-        k2_valid <= is2 && flip[6:0] != 0;
+        k2_valid <= is2 && (flip[3:0] != 0 || flip[6:5] != 0);
         k2_code <= flip[0] ? 8'hE0 : flip[1] ? 8'hE1 : flip[2] ? 8'hE2 : flip[3] ? 8'hE3 :
-                   flip[4] ? 8'hE4 : flip[5] ? 8'hE7 : 8'hE6;
+                   flip[5] ? 8'hE7 : 8'hE6;
     end
     wire g2_draw_go, g2_frame, g2_tv_valid;
     wire [2:0] g2_cmd;
     wire signed [11:0] g2_x0, g2_y0, g2_x1, g2_y1;
     wire [7:0] g2_col, g2_ch;
-    wire [4:0] g2_tools, g2_ic;
-    wire signed [31:0] g2_tv, g2_ia, g2_vx, g2_vy;
+    wire [3:0] g2_tools;
+    wire [4:0] g2_ic;
+    wire signed [31:0] g2_tv, g2_vx, g2_vy;
     wire [67:0] g2_id;
     wire [4:0] g2_vs;
-    wire g2_ias, g2_iav;
     wire d_busy;
     Graph2D_Mode g2 (.clk(sclk), .reset(1'b0), .active(is2 && !pre), .preview_on(is2 && pre),
         .redraw(f_redraw), .slot_used(f_used),
@@ -226,7 +224,6 @@ module My_Top_Module (
         .trace_value(g2_tv), .trace_value_valid(g2_tv_valid), .tool_leds(g2_tools),
         .preset_request(), .preset_index(),
         .info_index(5'd0), .info_count(g2_ic), .info_data(g2_id),
-        .info_area_shown(g2_ias), .info_area_valid(g2_iav), .info_area(g2_ia),
         .set_view(1'b0), .set_cx(32'sd0), .set_cy(32'sd0), .set_shift(5'd0),
         .view_cx(g2_vx), .view_cy(g2_vy), .view_shift(g2_vs));
 
@@ -275,17 +272,16 @@ module My_Top_Module (
     wire [2:0] d3_cmd;
     wire d3_go, d3_depth, d3_clip, building;
     wire signed [11:0] d3_x0, d3_y0, d3_x1, d3_y1, d3_x2, d3_y2;
-    wire signed [15:0] d3_d0, d3_d1, d3_d2, d3_k0, d3_k1, d3_k2, d3_klim, z_rdata;
+    wire signed [15:0] d3_d0, d3_d1, d3_d2, d3_k0, d3_k1, d3_k2, d3_klim;
     wire [7:0] d3_col, yaw, pitch;
     wire [6:0] d3_ch;
-    wire [12:0] z_raddr;
     wire [3:0] slots_on;
     Graph3D g3 (.clk(sclk), .active(is3 && !pre), .preview(is3 && pre), .tick(tick),
         .slot_ready(p_done), .ready_slot(done_slot),
         .btn_l(b2[1] && turn && is3), .btn_r(b2[0] && turn && is3), .btn_u(b2[3] && turn && is3),
         .btn_d(b2[2] && turn && is3),
         .m_valid(is3 && m3_valid), .m_dx(m3_dx), .m_dy(m3_dy), .m_left(ml), .m_right(m3_right),
-        .m_wheel(m3_wh), .m_in(1'b1), .m_x(mx[6:0]), .m_y(my),
+        .m_wheel(m3_wh),
         .key_valid(is3 && k3_valid), .key_code(k3_code),
         .ev_start(g3_ev_start), .ev_slot(g3_ev_slot), .ev_x(g3_ev_x), .ev_y(g3_ev_y), .ev_z(g3_ev_z),
         .ev_value(ev_value), .ev_valid(ev_valid), .ev_has_eq(ev_eq), .ev_done(is3 && ev_done),
@@ -297,7 +293,7 @@ module My_Top_Module (
         .d_k0(d3_k0), .d_k1(d3_k1), .d_k2(d3_k2), .d_klim(d3_klim),
         .d_col(d3_col), .d_ch(d3_ch), .d_depth(d3_depth), .d_clip(d3_clip), .d_busy(d_busy),
         .d_div_go(d_div_go), .d_div_a(d_div_a), .d_div_b(d_div_b),
-        .z_raddr(z_raddr), .z_rdata(z_rdata), .building(building), .busy(g3_busy),
+        .building(building), .busy(g3_busy),
         .view_yaw(yaw), .view_pitch(pitch), .slots_on(slots_on));
 
     // drawing unit and the right screen's picture
@@ -315,8 +311,7 @@ module My_Top_Module (
         .col(is3 ? d3_col : isd ? dm_col : q2_col), .ch(is3 ? d3_ch : q2_ch),
         .use_depth(is3 && d3_depth), .use_clip(is3 && d3_clip),
         .we(we), .wa(wa), .wd(wd), .flip(pflip), .font_addr(faddr_d), .font_data(fdata_d),
-        .div_go(d_div_go), .div_a(d_div_a), .div_b(d_div_b), .div_done(aux_done), .div_q(aux_r0), .div_ok(aux_v0),
-        .zr_addr(z_raddr), .zr_data(z_rdata));
+        .div_go(d_div_go), .div_a(d_div_a), .div_b(d_div_b), .div_done(aux_done), .div_q(aux_r0), .div_ok(aux_v0));
 
     Font_Rom fr (.clk(sclk), .addr_a(10'd0), .data_a(fdata_u), .addr_b(faddr_d), .data_b(fdata_d));
 
@@ -330,15 +325,10 @@ module My_Top_Module (
         bl <= {bl[1:0], m_l};
         br <= {br[1:0], m_r};
     end
-    wire signed [31:0] fit_m, fit_c;
-    wire fit_ok;
     Data_Mode dm (.clk(sclk), .active(isd), .pointer_x(mx), .pointer_y(my),
         .left_mouse_btn(bl[1]), .right_mouse_btn(br[1]), .mouse_btn_event((bl[2] != bl[1]) || (br[2] != br[1])),
         .busy(dm_busy), .d_go(dm_go), .d_cmd(dm_cmd), .d_x0(dm_x0), .d_y0(dm_y0), .d_x1(dm_x1), .d_y1(dm_y1),
-        .d_col(dm_col), .d_busy(d_busy),
-        .div_go(dm_div_go), .div_a(dm_div_a), .div_b(dm_div_b),
-        .div_done(isd && aux_done), .div_q(aux_r0), .div_ok(aux_v0),
-        .gradient(fit_m), .intercept(fit_c), .fit_ok(fit_ok));
+        .d_col(dm_col), .d_busy(d_busy));
 
     // keyboard board
     wire frame_begin;
@@ -372,7 +362,7 @@ module My_Top_Module (
     always @ (posedge sclk) bhold <= building ? 23'h7FFFFF : (bhold != 0) ? bhold - 1 : 0;
     reg last_bad = 0;                       // the last formula parsed had an error
     always @ (posedge sclk) if (p_done) last_bad <= p_bad;
-    assign led = kb ? k_led : {mode, 3'd0, last_bad, f_used, g2_tools, d_busy, building || bhold != 0};
+    assign led = kb ? k_led : {mode, 3'd0, last_bad, f_used, 1'b0, g2_tools, d_busy, building || bhold != 0};
 
     // "2d", "3d" or "dA" for the mode, "Ed" on the keyboard board
     reg [17:0] refresh = 0;

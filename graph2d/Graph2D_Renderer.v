@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // Draws one full picture, back to front:
-// clear, shading, grid, axes, labels, curves, derivative, tangent, markers, text
+// clear, grid, axes, labels, curves, derivative, tangent, markers, text
 // It works on every third clock: the value -> pixel converter takes two clocks, and those
 // happen in between, so it keeps up with the 50 MHz clock.
 
@@ -17,18 +17,12 @@ module Graph2D_Renderer (
     input tangent_on,
     input [6:0] trace_col,
     input [1:0] trace_slot,
-    input [1:0] int_count,           // 0 none, 1 first limit, 2 both
-    input [1:0] int_slot,
-    input signed [31:0] int_a,
-    input signed [31:0] int_b,
     // results from the analyser
     input trace_valid,
     input signed [31:0] trace_x,
     input signed [31:0] trace_y,
     input slope_valid,
     input signed [31:0] slope,
-    input area_valid,
-    input signed [31:0] area,
     input [4:0] mk_count,
     output [4:0] mk_rd,
     input [67:0] mk_data,
@@ -56,9 +50,8 @@ module Graph2D_Renderer (
     localparam RED    = 8'h3F;       // f1
     localparam BLUE   = 8'h5F;       // f2
     localparam TEAL   = 8'h7F;       // f3
-    localparam PURPLE = 8'h6F;       // derivative, minima
-    localparam ORANGE = 8'h2F;       // tangent, maxima
-    localparam SHADE  = 8'hAF;       // integral area
+    localparam PURPLE = 8'h6F;       // derivative
+    localparam ORANGE = 8'h2F;       // tangent
 
     // drawing unit commands
     localparam CMD_CLEAR = 3'd0, CMD_PIXEL = 3'd1, CMD_LINE = 3'd2, CMD_RECT = 3'd4, CMD_FLIP = 3'd6;
@@ -66,17 +59,15 @@ module Graph2D_Renderer (
     localparam MIN_TICK_PX = 20;     // min pixels between ticks
 
     // states
-    localparam IDLE = 0, AXES = 1, CLEAR = 2, SHADE_LINE = 3, SHADE_READ = 4, SHADE_WAIT = 5,
-               SHADE_DRAW = 6, SHADE_NEXT = 7, STEP = 8, XFLOOR_START = 9, XFLOOR_WAIT = 10,
-               XGRID = 11, YFLOOR_START = 12, YFLOOR_WAIT = 13, YGRID = 14, AXIS_Y = 15,
-               AXIS_X = 16, XTICK = 17, XLABEL_START = 18, XLABEL_WAIT = 19, XNEXT = 20,
-               YTICK = 21, YLABEL_START = 22, YLABEL_WAIT = 23, YNEXT = 24, CURVE_PICK = 25,
-               CURVE_READ = 26, CURVE_WAIT = 27, CURVE_DRAW = 28, CURVE_NEXT = 29, TAN_LEFT = 30,
-               TAN_RIGHT = 31, MARK_DOT = 32, MARK_LABEL_START = 33, MARK_LABEL_WAIT = 34,
-               MARK_NEXT = 35, TRACE_H = 36, TRACE_V = 37, TRACE_BOX = 38, TX_START = 39,
-               TX_WAIT = 40, TY_START = 41, TY_WAIT = 42, TM_START = 43, TM_WAIT = 44,
-               AREA_BOX = 45, AREA_START = 46, AREA_WAIT = 47, LAST_WAIT = 48, FLIP = 49,
-               FINISH = 50;
+    localparam IDLE = 0, AXES = 1, CLEAR = 2, STEP = 3, XFLOOR_START = 4, XFLOOR_WAIT = 5,
+               XGRID = 6, YFLOOR_START = 7, YFLOOR_WAIT = 8, YGRID = 9, AXIS_Y = 10, AXIS_X = 11,
+               XTICK = 12, XLABEL_START = 13, XLABEL_WAIT = 14, XNEXT = 15, YTICK = 16,
+               YLABEL_START = 17, YLABEL_WAIT = 18, YNEXT = 19, CURVE_PICK = 20, CURVE_READ = 21,
+               CURVE_WAIT = 22, CURVE_DRAW = 23, CURVE_NEXT = 24, TAN_LEFT = 25, TAN_RIGHT = 26,
+               MARK_DOT = 27, MARK_LABEL_START = 28, MARK_LABEL_WAIT = 29, MARK_NEXT = 30,
+               TRACE_H = 31, TRACE_V = 32, TRACE_BOX = 33, TX_START = 34, TX_WAIT = 35,
+               TY_START = 36, TY_WAIT = 37, TM_START = 38, TM_WAIT = 39, LAST_WAIT = 40, FLIP = 41,
+               FINISH = 42;
 
     reg [5:0] state = IDLE;
     reg [5:0] next_state;
@@ -96,7 +87,6 @@ module Graph2D_Renderer (
     // loop counters and saved values
     reg signed [11:0] ax_col = 0, ax_row = 0;     // where the axes are (may be off screen)
     reg [6:0] cc = 0;                             // column
-    reg signed [31:0] sh_x = 0;                   // x of that column (for shading)
     reg [4:0] step_idx = 0;                       // which tick step
     reg signed [31:0] step = 0;                   // tick step
     reg signed [31:0] xt0 = 0, yt0 = 0;           // first tick in x and in y
@@ -124,9 +114,8 @@ module Graph2D_Renderer (
     end
 
     // one sample from the memory
-    wire [2:0] sel = (state == SHADE_DRAW) ? {1'b0, int_slot} : cv_slot;
-    wire [32:0] sample = (sel == 0) ? smp_rdata[32:0] : (sel == 1) ? smp_rdata[65:33] :
-                         (sel == 2) ? smp_rdata[98:66] : smp_rdata[131:99];
+    wire [32:0] sample = (cv_slot == 0) ? smp_rdata[32:0] : (cv_slot == 1) ? smp_rdata[65:33] :
+                         (cv_slot == 2) ? smp_rdata[98:66] : smp_rdata[131:99];
     wire sample_ok = sample[32];
     wire signed [31:0] sample_v = sample[31:0];
 
@@ -153,8 +142,6 @@ module Graph2D_Renderer (
         cv_y = t;
         case (state)
             AXES:       begin cv_x = 0;               cv_y = 0; end
-            SHADE_LINE: begin cv_x = int_a;           cv_y = 0; end
-            SHADE_DRAW,
             CURVE_DRAW: begin cv_x = 0;               cv_y = sample_v; end
             MARK_DOT:   begin cv_x = mk_data[63:32];  cv_y = mk_data[31:0]; end
             TRACE_H,
@@ -219,16 +206,6 @@ module Graph2D_Renderer (
     // the smallest step that is at least MIN_TICK_PX pixels
     wire step_ok = (step_idx == 17) || (step_value >= min_step);
 
-    // shading
-    reg signed [31:0] sh_lo = 0, sh_hi = 0;
-    always @ (posedge clk) begin
-        sh_lo <= (int_a < int_b) ? int_a : int_b;
-        sh_hi <= (int_a < int_b) ? int_b : int_a;
-    end
-    wire signed [11:0] sh_r = (row_w < -1) ? -1 : (row_w > 64) ? 64 : row_w;
-    wire signed [11:0] sh_a = (ax_row < -1) ? -1 : (ax_row > 64) ? 64 : ax_row;
-    wire shade_here = sample_ok && (sh_x >= sh_lo) && (sh_x <= sh_hi);
-
     // curves
     wire curve_exists = ((cv_slot < 3) && slot_used[cv_slot]) ||
                         ((cv_slot == 3) && tangent_on && slot_used[trace_slot]);
@@ -244,7 +221,6 @@ module Graph2D_Renderer (
     // markers
     wire [1:0] mk_type = mk_data[67:66];
     wire is_cross = (mk_type == 3);
-    wire [7:0] mark_colour = (mk_type == 1) ? ORANGE : (mk_type == 2) ? PURPLE : BLACK;
     wire tan_show = tangent_on && trace_valid && slope_valid;
     wire signed [11:0] tan_row = tan_far_up ? -2048 : tan_far_down ? 2047 : row_w;
 
@@ -261,17 +237,6 @@ module Graph2D_Renderer (
         case (state)
             CLEAR: begin
                 want = 1; r_cmd = CMD_CLEAR; r_x1 = 95; r_y1 = 63; r_colour = WHITE;
-            end
-            SHADE_LINE: begin                   // first integral limit only
-                want = (int_count == 1);
-                r_x0 = col_w; r_y0 = 0; r_x1 = col_w; r_y1 = 63; r_colour = SHADE;
-            end
-            SHADE_DRAW: begin                   // from the x axis to the curve
-                want = shade_here; r_cmd = CMD_RECT;
-                r_x0 = cc; r_x1 = cc;
-                r_y0 = (sh_r < sh_a) ? sh_r : sh_a;
-                r_y1 = (sh_r < sh_a) ? sh_a : sh_r;
-                r_colour = SHADE;
             end
             XGRID: begin
                 want = (t <= x_max) && (t != 0) && col_on;
@@ -312,7 +277,6 @@ module Graph2D_Renderer (
                 want = (mi != mk_count) && col_on && row_on;
                 r_cmd = CMD_RECT;
                 r_x0 = col_w - 1; r_y0 = row_w - 1; r_x1 = col_w + 1; r_y1 = row_w + 1;
-                r_colour = mark_colour;
             end
             TRACE_H: begin                      // cross at the trace point
                 want = trace_on && trace_valid;
@@ -325,10 +289,6 @@ module Graph2D_Renderer (
             TRACE_BOX: begin
                 want = 1; r_cmd = CMD_RECT;
                 r_x0 = 0; r_y0 = 0; r_x1 = 59; r_y1 = tangent_on ? 25 : 17; r_colour = WHITE;
-            end
-            AREA_BOX: begin
-                want = (int_count == 2); r_cmd = CMD_RECT;
-                r_x0 = 0; r_y0 = 55; r_x1 = 59; r_y1 = 63; r_colour = WHITE;
             end
             FLIP: begin
                 want = 1; r_cmd = CMD_FLIP;
@@ -380,10 +340,6 @@ module Graph2D_Renderer (
                 pr_value = slope; pr_invalid = !slope_valid; pr_pre0 = "m"; pr_pre1 = "=";
                 pr_x = 1; pr_y = 17; pr_colour = ORANGE;
             end
-            AREA_START: begin
-                pr_value = area; pr_invalid = !area_valid; pr_pre0 = "A"; pr_pre1 = "=";
-                pr_x = 1; pr_y = 56;
-            end
             default: pr_start = 0;
         endcase
     end
@@ -432,17 +388,7 @@ module Graph2D_Renderer (
         case (state)
             IDLE:          next_state = go ? AXES : IDLE;
             AXES:          next_state = CLEAR;
-            CLEAR:         next_state = hold ? CLEAR : SHADE_LINE;
-            SHADE_LINE: begin
-                if (hold)
-                    next_state = SHADE_LINE;
-                else
-                    next_state = (int_count == 2 && slot_used[int_slot]) ? SHADE_READ : STEP;
-            end
-            SHADE_READ:    next_state = SHADE_WAIT;
-            SHADE_WAIT:    next_state = SHADE_DRAW;
-            SHADE_DRAW:    next_state = hold ? SHADE_DRAW : SHADE_NEXT;
-            SHADE_NEXT:    next_state = (cc == 95) ? STEP : SHADE_READ;
+            CLEAR:         next_state = hold ? CLEAR : STEP;
             STEP:          next_state = step_ok ? XFLOOR_START : STEP;
             XFLOOR_START:  next_state = XFLOOR_WAIT;
             XFLOOR_WAIT:   next_state = floor_done ? XGRID : XFLOOR_WAIT;
@@ -499,7 +445,7 @@ module Graph2D_Renderer (
             MARK_NEXT:     next_state = MARK_DOT;
             TRACE_H: begin
                 if (!trace_on)
-                    next_state = AREA_BOX;
+                    next_state = LAST_WAIT;
                 else if (!trace_valid)
                     next_state = TRACE_BOX;             // no point to mark, just the box
                 else
@@ -510,17 +456,9 @@ module Graph2D_Renderer (
             TX_START:      next_state = TX_WAIT;
             TX_WAIT:       next_state = pr_done ? TY_START : TX_WAIT;
             TY_START:      next_state = TY_WAIT;
-            TY_WAIT:       next_state = pr_done ? (tangent_on ? TM_START : AREA_BOX) : TY_WAIT;
+            TY_WAIT:       next_state = pr_done ? (tangent_on ? TM_START : LAST_WAIT) : TY_WAIT;
             TM_START:      next_state = TM_WAIT;
-            TM_WAIT:       next_state = pr_done ? AREA_BOX : TM_WAIT;
-            AREA_BOX: begin
-                if (int_count != 2)
-                    next_state = LAST_WAIT;
-                else
-                    next_state = hold ? AREA_BOX : AREA_START;
-            end
-            AREA_START:    next_state = AREA_WAIT;
-            AREA_WAIT:     next_state = pr_done ? LAST_WAIT : AREA_WAIT;
+            TM_WAIT:       next_state = pr_done ? LAST_WAIT : TM_WAIT;
             LAST_WAIT:     next_state = draw_busy ? LAST_WAIT : FLIP;
             FLIP:          next_state = hold ? FLIP : FINISH;
             FINISH:        next_state = IDLE;
@@ -541,16 +479,6 @@ module Graph2D_Renderer (
             AXES: begin                         // the converters were given 0, 0
                 ax_col <= col_w;
                 ax_row <= row_w;
-            end
-
-            SHADE_LINE: begin
-                cc <= 0;
-                sh_x <= x_min;
-            end
-
-            SHADE_NEXT: begin
-                cc <= cc + 1;
-                sh_x <= sh_x + pixel;
             end
 
             STEP: begin

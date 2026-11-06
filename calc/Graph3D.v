@@ -6,12 +6,11 @@
 // Build (when a slot changes): each slot is tried as a plane (linear in x, y, z), then as a surface
 // solved for z, y or x (linear in it), then as a quadric (quadratic in z, y or x: a sphere, a
 // cylinder, a cone), which gives two sheets. Surfaces are sampled on a 13 x 13 grid with one
-// shading normal per square. Then the line where
-// two planes meet and the point where three meet are worked out with the built-in programs.
+// shading normal per square. Then the line where two planes meet is worked out with the built-in
+// programs.
 // Draw (every frame tick): floor grid, surfaces, planes, axes with tick marks, intersection
-// lines, the point, axis letters, the range in view in the top right corner when turned on
-// (-5<=x<=5 and so on) and a bottom line of text (trace under the mouse, the point, or a message), all through
-// Draw_Unit with the depth buffer.
+// lines, axis letters and the range in view in the top right corner when turned on
+// (-5<=x<=5 and so on), all through Draw_Unit with the depth buffer.
 // Everything is kept in "box" units: the box is +-5 across (+-4 high) and stands for the part of
 // x, y, z in view. A box point b is the world point u * (b + m): u is the zoom step (one box
 // unit, 0.2 to 20) and m the pan (in box units). Only the typed formulas see world values.
@@ -31,9 +30,6 @@ module Graph3D (
     input m_left,                   // left drag turns the view
     input m_right,                  // right drag pans
     input signed [3:0] m_wheel,     // wheel zooms
-    input m_in,                     // mouse cursor is over the right screen
-    input [6:0] m_x,
-    input [5:0] m_y,
     input key_valid,
     input [7:0] key_code,
 
@@ -83,8 +79,6 @@ module Graph3D (
     input d_div_go,                 // the drawing unit's divides, passed on to the engine
     input signed [31:0] d_div_a,
     input signed [31:0] d_div_b,
-    output reg [12:0] z_raddr = 0,
-    input signed [15:0] z_rdata,
 
     output building,
     output busy,                    // building or drawing: the engine and drawing unit are in use
@@ -98,7 +92,7 @@ module Graph3D (
     localparam TOL = 64;
     localparam NONE = 0, SURF = 1, PLANE = 2, QUAD = 3;
     localparam P_NONE = 0, P_LINE = 1, P_PAR = 2, P_SAME = 3, P_POINT = 4;
-    localparam [7:0] BG = 8'hFF, GRID = 8'h0A, BLACK = 8'h00, POINT_COL = 8'h3F;
+    localparam [7:0] BG = 8'hFF, GRID = 8'h0A, BLACK = 8'h00;
     localparam signed [15:0] LX = -16'sd10240, LY = -16'sd8533, LZ = 16'sd10240;
     localparam K_RESET = 8'hA1, K_ROTATE = 8'hA2, K_PLANES = 8'hA3, K_RANGE = 8'hA4;
 
@@ -210,15 +204,10 @@ module Graph3D (
     reg [1:0] saxis [3:7];          // coordinate each surface is solved for
     reg [2:0] pst [0:5];
     reg [2:0] npairs = 0;
-    reg [2:0] tst [0:3];
-    reg [2:0] ntriples = 0;
-    reg fp_ok = 0;                       // the first point found, for the bottom line
-    reg signed [15:0] fpx = 0, fpy = 0, fpz = 0;
     integer n;
     initial begin
         for (n = 3; n <= 7; n = n + 1) kind[n] = NONE;
         for (n = 0; n < 6; n = n + 1) pst[n] = P_NONE;
-        for (n = 0; n < 4; n = n + 1) tst[n] = P_NONE;
     end
 
     reg [17:0] zq0 = 0, zq1 = 0;
@@ -299,12 +288,11 @@ module Graph3D (
     reg baux_go = 0;
     reg signed [31:0] baux_a = 0, baux_b = 0;
     reg [2:0] baux_op = 0;
-    reg rqp = 0, raux_go = 0;                      // renderer working out 2^32 / scale
     reg [11:0] fscale = 998;
-    assign aux_start = drawing ? (rqp ? raux_go : d_div_go) : baux_go;
+    assign aux_start = drawing ? d_div_go : baux_go;
     assign aux_op = drawing ? 3'd0 : baux_op;
-    assign aux_a = drawing ? (rqp ? 32'sd65536 : d_div_a) : baux_a;
-    assign aux_b = drawing ? (rqp ? $signed({20'd0, fscale}) : d_div_b) : baux_b;
+    assign aux_a = drawing ? d_div_a : baux_a;
+    assign aux_b = drawing ? d_div_b : baux_b;
 
     localparam B_IDLE = 0, B_EVW = 1, B_RW = 2, B_RR0 = 3, B_RR1 = 4,
                B_C0 = 5, B_C1 = 6, B_C2 = 7, B_C3 = 8,
@@ -312,9 +300,8 @@ module Graph3D (
                B_S0 = 16, B_S1 = 17, B_S2 = 18, B_S3 = 19, B_S4 = 20,
                B_N0 = 21, B_N1 = 22, B_N2 = 23, B_N3 = 24, B_N4 = 25, B_N5 = 26, B_N6 = 27, B_N7 = 28, B_N8 = 29,
                B_I0 = 30, B_I1 = 31, B_I2 = 32, B_I3 = 33, B_I4 = 34, B_I5 = 35, B_I6 = 36, B_I7 = 37, B_I8 = 38,
-               B_T0 = 39, B_T1 = 40, B_T2 = 41, B_T3 = 42, B_T4 = 43, B_T5 = 44, B_T6 = 45,
                B_AUXW = 46, B_NEXT = 47, B_C4 = 48, B_I9 = 49, B_CP0 = 50, B_CP1 = 51, B_CP2 = 52,
-               B_P6 = 53, B_I10 = 55, B_T7 = 56, B_N9 = 57, B_W0 = 58, B_W1 = 59, B_W2 = 60,
+               B_P6 = 53, B_I10 = 55, B_N9 = 57, B_W0 = 58, B_W1 = 59, B_W2 = 60,
                B_Q0 = 61, B_Q1 = 62, B_Q2 = 63, B_Q3 = 64, B_Q4 = 65, B_Q5 = 66, B_W3 = 67, B_W4 = 68;
     reg [6:0] bs = B_IDLE, bret = B_IDLE;
     assign building = (bs != B_IDLE);
@@ -392,8 +379,6 @@ module Graph3D (
     reg signed [31:0] ev_f = 0;                     // F (the value of an equation, z - value otherwise)
     reg ev_fok = 0;
     reg signed [15:0] ev_c = 0, aux_c = 0;          // ev_value and aux_r0 clamped, ready for zmem
-    reg signed [15:0] tqx = 0, tqy = 0, tqz = 0;    // three-plane point, clamped
-    reg tq_ok = 0;
     reg signed [31:0] f0 = 0;
     reg f0ok = 0;
     wire signed [34:0] qa = qs >>> 1;                                  // a
@@ -417,7 +402,7 @@ module Graph3D (
     // plane list and intersection loops
     reg [3:0] pl [0:3];
     reg [2:0] np = 0;
-    reg [2:0] ia = 0, ib = 0, ic = 0, pi = 0, ti = 0;
+    reg [2:0] ia = 0, ib = 0, pi = 0;
 
     reg [1:0] wk = 0;
     reg signed [24:0] wb = 0;
@@ -467,9 +452,9 @@ module Graph3D (
     reg cmode = 0;
     reg [3:0] cn = 0, ci = 0;
     reg [32:0] cpv = 0;
-    wire [3:0] csl = (ci[3:2] == 0) ? pl[ia] : (ci[3:2] == 1) ? pl[ib] : pl[ic];
+    wire [3:0] csl = (ci[3:2] == 0) ? pl[ia] : pl[ib];
     wire [5:0] c_src = cmode ? {2'b10, csl[1:0] - 2'd3, ci[1:0]} : 6'd28 + ci[1:0];
-    wire [5:0] c_dst = cmode ? ((ci[3:2] == 0) ? 6'd4 : (ci[3:2] == 1) ? 6'd8 : 6'd24) + ci[1:0]
+    wire [5:0] c_dst = cmode ? ((ci[3:2] == 0) ? 6'd4 : 6'd8) + ci[1:0]
                              : {2'b10, s[1:0] - 2'd3, ci[1:0]};
     task copy(input m, input [3:0] cnt, input [6:0] back);
         begin
@@ -924,9 +909,7 @@ module Graph3D (
             B_I1: begin
                 if (np < 2 || ia + 1 >= np) begin
                     npairs <= pi;
-                    ia <= 0; ib <= 1; ic <= 2; ti <= 0;
-                    fp_ok <= 0;
-                    bs <= B_T0;
+                    bs <= B_IDLE;
                 end
                 else begin
                     copy(1, 8, B_I2);
@@ -988,70 +971,6 @@ module Graph3D (
             end
 
             // triples: det = n1 . (n2 x n3); a point if it is not tiny and the point is in the box
-            B_T0: begin
-                if (np < 3 || ia + 2 >= np) begin
-                    ntriples <= ti;
-                    bs <= B_IDLE;
-                end
-                else begin
-                    copy(1, 12, B_T1);
-                end
-            end
-            B_T1: run(14, 0, 0, 0, B_T2);
-            B_T2: begin
-                ra[0] <= 15;
-                rn <= 1; ri <= 0; bret <= B_T3;
-                bs <= B_RR0;
-            end
-            B_T3: begin
-                if (!rv[0][32] || ($signed(rv[0][31:0]) > -655 && $signed(rv[0][31:0]) < 655)) begin
-                    tst[ti] <= P_NONE;
-                    bs <= B_T6;
-                end
-                else run(15, 0, 0, 0, B_T4);
-            end
-            B_T4: begin
-                ra[0] <= 17; ra[1] <= 18; ra[2] <= 19;
-                rn <= 3; ri <= 0; bret <= B_T7;
-                bs <= B_RR0;
-            end
-            B_T7: begin                       // the point, clamped first
-                tqx <= cl8(rv[0][31:0]); tqy <= cl8(rv[1][31:0]); tqz <= cl8(rv[2][31:0]);
-                tq_ok <= rv[0][32] && rv[1][32] && rv[2][32];
-                bs <= B_T5;
-            end
-            B_T5: begin
-                if (tq_ok) begin
-                    nwe <= 1;
-                    nwa <= {4'd0, 8'd230 + ti};
-                    nwd <= {tqx, tqy, tqz};
-                    if (inbox(tqx) && inbox(tqy) && inboxz(tqz)) begin
-                        tst[ti] <= P_POINT;
-                        if (!fp_ok) begin
-                            fp_ok <= 1;
-                            fpx <= tqx; fpy <= tqy; fpz <= tqz;
-                        end
-                    end
-                    else tst[ti] <= P_NONE;
-                end
-                else tst[ti] <= P_NONE;
-                bs <= B_T6;
-            end
-            B_T6: begin
-                ti <= ti + 1;
-                if (ic + 1 < np) ic <= ic + 1;
-                else if (ib + 2 < np) begin
-                    ib <= ib + 1;
-                    ic <= ib + 2;
-                end
-                else begin
-                    ia <= ia + 1;
-                    ib <= ia + 2;
-                    ic <= ia + 3;
-                end
-                bs <= B_T0;
-            end
-
             default: bs <= B_IDLE;
         endcase
     end
@@ -1074,7 +993,7 @@ module Graph3D (
                     .cy(s_cy), .syw(s_sy), .cp(s_cp), .sp(s_sp));
 
     // the point to project is worked out from pmode and its number qc (0-3 corners, 4 normal)
-    localparam PM_GRID = 0, PM_SURF = 1, PM_PLANE = 2, PM_AXIS = 3, PM_LINE = 4, PM_POINT = 5, PM_LETTER = 6, PM_TICK = 7;
+    localparam PM_GRID = 0, PM_SURF = 1, PM_PLANE = 2, PM_AXIS = 3, PM_LINE = 4, PM_LETTER = 6, PM_TICK = 7;
     reg [2:0] pmode = 0;
     reg signed [15:0] ptx, pty, ptz;
     reg signed [15:0] ptrx = 0, ptry = 0, ptrz = 0;
@@ -1085,16 +1004,14 @@ module Graph3D (
     reg [2:0] qn = 0;
     reg [3:0] qc = 0;
 
-    localparam R_IDLE = 0, R_PROJ = 1, R_DRAW = 2, R_DRAWW = 3, R_Q0 = 4, R_Q1 = 5,
-               R_CLR = 6, R_GRID = 7, R_GRID2 = 8, R_GRID3 = 9,
-               R_SS = 10, R_SQ0 = 11, R_SQ1 = 12, R_SQ2 = 13, R_SQ3 = 14, R_SQ4 = 15, R_SQ5 = 16,
-               R_SQ6 = 17, R_SH0 = 18, R_SH1 = 19, R_T1 = 20, R_T2 = 21, R_SNEXT = 22,
-               R_AX = 23, R_AX2 = 24, R_L0 = 25, R_L1 = 26, R_L2 = 27, R_L3 = 28,
-               R_PT = 29, R_PT2 = 30, R_LET = 31, R_LET2 = 32, R_TXT = 33, R_TXT2 = 34,
-               R_FLIP = 35, R_TR0 = 36, R_TR1 = 37, R_TR2 = 38, R_TR3 = 39, R_TR4 = 40, R_MSG = 41,
-               R_PLN = 42, R_TR5 = 43, R_MUL = 44, R_SH2 = 45, R_L4 = 46, R_TR6 = 47, R_FMT = 48, R_FMT2 = 49, R_CLR2 = 50, R_SN = 51, R_LR = 52, R_PTR = 53, R_SH3 = 54,
-               R_TK = 55, R_TK2 = 56, R_N1 = 57, R_N2 = 58, R_FMT3 = 59, R_LP0 = 60, R_LP1 = 61, R_LBG = 62,
-               R_RG0 = 63, R_RG1 = 64, R_RG2 = 65, R_RG3 = 66, R_RG4 = 67, R_RG5 = 68, R_PC1 = 69;
+    localparam R_IDLE = 0, R_PROJ = 1, R_DRAW = 2, R_DRAWW = 3, R_Q0 = 4, R_GRID = 5, R_GRID2 = 6,
+               R_GRID3 = 7, R_SS = 8, R_SQ0 = 9, R_SQ1 = 10, R_SQ2 = 11, R_SQ3 = 12, R_SQ4 = 13,
+               R_SQ5 = 14, R_SQ6 = 15, R_SH0 = 16, R_SH1 = 17, R_T1 = 18, R_T2 = 19, R_SNEXT = 20,
+               R_AX = 21, R_AX2 = 22, R_L0 = 23, R_L1 = 24, R_L2 = 25, R_L3 = 26, R_LET = 27,
+               R_LET2 = 28, R_FLIP = 29, R_PLN = 30, R_MUL = 31, R_SH2 = 32, R_L4 = 33,
+               R_CLR2 = 34, R_SN = 35, R_LR = 36, R_SH3 = 37, R_TK = 38, R_TK2 = 39, R_N1 = 40,
+               R_N2 = 41, R_LP0 = 42, R_LP1 = 43, R_LBG = 44, R_RG0 = 45, R_RG1 = 46, R_RG2 = 47,
+               R_RG3 = 48, R_RG4 = 49, R_RG5 = 50, R_PC1 = 51, R_END = 52;
     reg [6:0] rs = R_IDLE, rret = R_IDLE, rret2 = R_IDLE;
 
     // the view for this frame: the axes go through the world origin, at box -m
@@ -1118,7 +1035,7 @@ module Graph3D (
     reg [2:0] zr = 0;                    // corners that are real points (not rim)
     // shapes stop at +-5 in x and y but +-4 in z
     assign d_klim = ((rpl ? paxis[rsl] : saxis[rsl]) == 2) ? 16'sd1024 : 16'sd1280;
-    reg signed [15:0] wp0x = 0, wp0y = 0, wp0z = 0, wux = 0, wuy = 0, wuz = 0, wpx = 0, wpy = 0, wpz = 0;
+    reg signed [15:0] wp0x = 0, wp0y = 0, wp0z = 0, wux = 0, wuy = 0, wuz = 0;
     reg ptw = 0;
     reg [3:0] zv = 0;
     reg [7:0] qcol = 0;
@@ -1175,7 +1092,6 @@ module Graph3D (
                 ptz = (rk == 2) ? (pc[0] ? 16'sd1792 : -16'sd1792) : oz;    // z shorter: the screen is wide, not tall
             end
             PM_LINE: begin ptx = lpx; pty = lpy; ptz = lpz; end
-            PM_POINT: begin ptx = wpx; pty = wpy; ptz = wpz; end
             PM_LETTER: begin                 // 0: the tip, 1: the origin (to see which way the axis runs)
                 ptx = (rk == 0 && pc == 0) ? 16'sd2765 : ox;
                 pty = (rk == 1 && pc == 0) ? 16'sd2765 : oy;
@@ -1192,25 +1108,6 @@ module Graph3D (
     wire signed [15:0] kv0 = zc0, kv1 = zc1, kv2 = zc2, kv3 = zc3;
 
     reg [2:0] pi_r = 0;
-    reg signed [15:0] mv0 = 0, mv1 = 0, mv2 = 0;
-    wire pst_same = (npairs > 0 && pst[0] == P_SAME) || (npairs > 1 && pst[1] == P_SAME) ||
-                    (npairs > 2 && pst[2] == P_SAME) || (npairs > 3 && pst[3] == P_SAME) ||
-                    (npairs > 4 && pst[4] == P_SAME) || (npairs > 5 && pst[5] == P_SAME);
-    wire pst_par = (npairs > 0 && pst[0] == P_PAR) || (npairs > 1 && pst[1] == P_PAR) ||
-                   (npairs > 2 && pst[2] == P_PAR) || (npairs > 3 && pst[3] == P_PAR) ||
-                   (npairs > 4 && pst[4] == P_PAR) || (npairs > 5 && pst[5] == P_PAR);
-    // bottom line
-    reg [6:0] msg [0:15];
-    reg [4:0] msg_len = 0;
-    reg [1:0] fi = 0;
-    reg tr_on = 0;
-    reg signed [15:0] trx = 0, try_ = 0, trz = 0;
-    reg signed [31:0] rq = 0;            // 2^32 / scale
-    reg [11:0] rq_scale = 0;
-    reg signed [31:0] ux1 = 0, uz2 = 0, uy1 = 0;
-    wire signed [31:0] rqv = rq;
-    reg signed [15:0] zd = 0;
-
     wire [31:0] sdabs = sd[31] ? -sd : sd;
     reg [31:0] sda = 0;                  // |n . light|, kept a clock before the shade
     wire [31:0] sraw = 32'd7 + (sda >> 11);  // shade 7-15: no face too dark to see
@@ -1365,68 +1262,9 @@ module Graph3D (
                 mcn <= mcn + 1;
             end
 
-            // 2^32 / scale for the trace, when the zoom changed
             R_Q0: begin
                 drawing <= 1;
-                if (rq_scale != fscale) begin
-                    rqp <= 1;
-                    raux_go <= 1;
-                    rs <= R_Q1;
-                end
-                else rs <= R_MSG;
-            end
-            R_Q1: begin
-                raux_go <= 0;
-                if (aux_done) begin
-                    rq <= aux_r0;
-                    rq_scale <= fscale;
-                    rqp <= 0;
-                    rs <= R_MSG;
-                end
-            end
-
-            // bottom line text
-            R_MSG: begin
-                if (fprev) msg_len <= 0;
-                else if (tr_on || fp_ok) begin
-                    msg_len <= 15;
-                    msg[0] <= "x"; msg[5] <= "y"; msg[10] <= "z";
-                    msg[15] <= " ";
-                end
-                else if (pst_same) begin
-                    msg_len <= 10;
-                    msg[0] <= "s"; msg[1] <= "a"; msg[2] <= "m"; msg[3] <= "e"; msg[4] <= " ";
-                    msg[5] <= "p"; msg[6] <= "l"; msg[7] <= "a"; msg[8] <= "n"; msg[9] <= "e";
-                end
-                else if (pst_par) begin
-                    msg_len <= 8;
-                    msg[0] <= "p"; msg[1] <= "a"; msg[2] <= "r"; msg[3] <= "a"; msg[4] <= "l";
-                    msg[5] <= "l"; msg[6] <= "e"; msg[7] <= "l";
-                end
-                else msg_len <= 0;
-                // numbers: from the trace, else the first point
-                if (tr_on) begin
-                    mv0 <= trx; mv1 <= try_; mv2 <= trz;
-                end
-                else begin
-                    mv0 <= fpx; mv1 <= fpy; mv2 <= fpz;
-                end
-                rs <= R_CLR;
-            end
-
-            R_CLR: begin
-                fi <= 0;
-                rs <= (msg_len == 15) ? R_FMT : R_CLR2;
-            end
-            R_FMT: fmt(fi == 0 ? mv0 : fi == 1 ? mv1 : mv2, fi, R_FMT3);     // numbers into the text
-            R_FMT3: begin
-                case (fi)
-                    0: begin msg[1] <= nc0; msg[2] <= nc1; msg[3] <= nc2; msg[4] <= nc3; end
-                    1: begin msg[6] <= nc0; msg[7] <= nc1; msg[8] <= nc2; msg[9] <= nc3; end
-                    default: begin msg[11] <= nc0; msg[12] <= nc1; msg[13] <= nc2; msg[14] <= nc3; end
-                endcase
-                fi <= fi + 1;
-                rs <= (fi == 2) ? R_CLR2 : R_FMT;
+                rs <= R_CLR2;
             end
             R_N1: begin                       // world value: sign, and the number to turn into digits
                 nneg <= nv < 0;
@@ -1624,7 +1462,7 @@ module Graph3D (
             R_L0: begin
                 if (pi_r >= npairs || !show_int || fprev) begin
                     rk <= 0;
-                    rs <= R_PT;
+                    rs <= R_LET;
                 end
                 else if (pst[pi_r] != P_LINE) pi_r <= pi_r + 1;
                 else begin
@@ -1681,34 +1519,6 @@ module Graph3D (
                 lk <= lk + 1;
             end
 
-            // the point where three planes meet
-            R_PT: begin
-                if (rk >= ntriples || !show_int || fprev) begin
-                    rk <= 0;
-                    rs <= R_LET;
-                end
-                else if (tst[rk] != P_POINT) rk <= rk + 1;
-                else begin
-                    na <= {4'd0, 8'd230 + rk};
-                    rs <= R_PTR;
-                    ptw <= 0;
-                end
-            end
-            R_PTR: begin                      // nmem: the point
-                ptw <= ptw + 1;
-                if (ptw == 1) begin
-                    wpx <= nq[47:32]; wpy <= nq[31:16]; wpz <= nq[15:0];
-                    pmode <= PM_POINT;
-                    proj(1, R_PT2);
-                end
-            end
-            R_PT2: begin
-                d_cmd <= 4; d_col <= POINT_COL;
-                d_x0 <= rsx[0] - 1; d_y0 <= rsy[0] - 1; d_x1 <= rsx[0] + 1; d_y1 <= rsy[0] + 1;
-                rk <= rk + 1;
-                draw(R_PT);
-            end
-
             // axis letters
             R_LET: begin
                 if (rk == 3) begin
@@ -1763,15 +1573,7 @@ module Graph3D (
             end
             // the range in view, top right: one row per axis, "lo<=x<=hi"
             R_RG0: begin
-                if (rk == 3) begin
-                    tchar_i <= 0;
-                    if (msg_len != 0) begin
-                        d_cmd <= 4; d_col <= BG;
-                        d_x0 <= 0; d_y0 <= 55; d_x1 <= 95; d_y1 <= 63;
-                        draw(R_TXT);
-                    end
-                    else rs <= R_FLIP;
-                end
+                if (rk == 3) rs <= R_FLIP;
                 else begin
                     cx <= 89;                 // 1 pixel in from the right and top, 1 between rows
                     cy <= 2 + (rk << 3) + (rk << 1);
@@ -1816,59 +1618,11 @@ module Graph3D (
                 draw(pret);
             end
 
-            // bottom text
-            R_TXT: begin
-                if (tchar_i >= msg_len) rs <= R_FLIP;
-                else if (msg[tchar_i[3:0]] == " ") tchar_i <= tchar_i + 1;
-                else begin
-                    d_cmd <= 5; d_col <= BLACK;
-                    d_ch <= msg[tchar_i[3:0]];
-                    d_x0 <= 1 + (tchar_i << 2) + (tchar_i << 1); d_y0 <= 56;
-                    tchar_i <= tchar_i + 1;
-                    draw(R_TXT);
-                end
-            end
-
             R_FLIP: begin
                 d_cmd <= 6;
-                draw(R_TR0);
+                draw(R_END);
             end
-
-            // trace: what is under the mouse, turned back into x, y, z
-            R_TR0: begin
-                z_raddr <= {m_y, 6'd0} + {1'b0, m_y, 5'd0} + m_x;
-                rs <= R_TR1;
-            end
-            R_TR1: rs <= R_TR5;              // depth arrives in three clocks
-            R_TR5: rs <= R_TR2;
-            R_TR2: begin
-                zd <= z_rdata;
-                mA[0] <= $signed({1'b0, m_x}) - 32'sd48; mB[0] <= rqv;
-                mA[1] <= 32'sd34 - $signed({1'b0, m_y}); mB[1] <= rqv;
-                mul(2, R_TR6);
-            end
-            R_TR6: begin
-                ux1 <= mR[0] >>> 16;
-                uz2 <= mR[1] >>> 16;
-                mA[0] <= zd;                   mB[0] <= s_cp;
-                mA[1] <= mR[1] >>> 16;         mB[1] <= s_sp;
-                mA[2] <= mR[1] >>> 16;         mB[2] <= s_cp;
-                mA[3] <= zd;                   mB[3] <= s_sp;
-                mul(4, R_TR3);
-            end
-            R_TR3: begin
-                uy1 <= (mR[0] + mR[1]) >>> 14;
-                trz <= (mR[2] - mR[3]) >>> 14;
-                mA[0] <= ux1;                         mB[0] <= s_cy;
-                mA[1] <= (mR[0] + mR[1]) >>> 14;      mB[1] <= s_sy;
-                mA[2] <= (mR[0] + mR[1]) >>> 14;      mB[2] <= s_cy;
-                mA[3] <= ux1;                         mB[3] <= s_sy;
-                mul(4, R_TR4);
-            end
-            R_TR4: begin
-                trx <= (mR[0] + mR[1]) >>> 14;
-                try_ <= (mR[2] - mR[3]) >>> 14;
-                tr_on <= m_in && !fprev && (zd < 16'sd32767);
+            R_END: begin
                 drawing <= 0;
                 rdraw <= 0;
                 rs <= R_IDLE;

@@ -35,10 +35,7 @@ module Draw_Unit (
     output reg signed [31:0] div_b = 0,
     input div_done,
     input signed [31:0] div_q,
-    input div_ok,
-
-    input [12:0] zr_addr,           // depth read-back while idle (what is under the mouse)
-    output signed [15:0] zr_data
+    input div_ok
 );
 
     localparam IDLE = 0, CLR = 1, DRAIN = 2, CH0 = 3, CH1 = 4, CH2 = 5,
@@ -63,7 +60,6 @@ module Draw_Unit (
     initial for (n = 0; n < 6144; n = n + 1) zb[n] = 16'h7FFF;
     reg [12:0] zra = 0;
     reg signed [15:0] zq = 0;
-    assign zr_data = zq;
     reg zwe = 0;
     reg [12:0] zwa = 0;
     reg [15:0] zwd = 0;
@@ -190,7 +186,7 @@ module Draw_Unit (
         a1 <= pa;
         dp1 <= pd;
         kp1 <= pk;
-        zra <= (state == IDLE && !go && !pv && !p1 && !p2) ? zr_addr : pa;
+        zra <= pa;
         p2 <= p1 && (!clp || (kp1 >= -kl && kp1 <= kl));
         a2 <= a1;
         dp2 <= dp1;

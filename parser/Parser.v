@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
 // Turns the typed tokens of one slot into the engine's step list (shunting-yard).
-// Tokens come from Expression_Buffer (key codes, see calc/model/keys.py); one token every 2 clocks.
+// Tokens come from the equation editor (key codes, see calc/model/keys.py); one token every 2 clocks.
 // Each step is {op, value} and goes into the engine's step memory at {slot, n}.
 // A bad formula writes an empty list and reports the token where it went wrong.
 
