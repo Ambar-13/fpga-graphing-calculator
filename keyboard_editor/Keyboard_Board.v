@@ -1,24 +1,25 @@
 `timescale 1ns/1ps
-// The keyboard board: keyboard, equation editor and its screen. Every formula that passes the
-// parser goes down the link to the graph board, one step a packet, then a packet saying it is done.
-module Keyboard_Board(input clk,input on,input clear,
+`include "Editor_Defs.vh"
+// Keyboard, equation editor and its screen. A formula that passes the parser goes straight into the
+// engine's step memory. While the keys are on the graph the arrows, + - Enter and Backspace belong to it,
+// and the status line says so.
+module Keyboard_Board(input clk,input graph_view,
  input btnC,btnU,btnD,btnL,btnR,input PS2Clk,PS2Data,
  input frame_begin,input [12:0] pixel_index,output [15:0] colour,
- output link_tx,output [15:0] led);
- // clear wipes all equations. Power-up reset lasts about 1.3 ms.
+ output key_valid,output [7:0] key_code,output key_eaten,output [3:0] arrows,
+ output pw_we,output [9:0] pw_addr,output [39:0] pw_data,
+ output parse_done,output [3:0] done_slot,output parse_bad,output parse_blank,
+ output [15:0] led);
+ // Power-up reset lasts about 1.3 ms.
  reg [15:0] startup=0;
- (* ASYNC_REG="TRUE" *) reg [1:0] rs=0;
- always @(posedge clk) begin
-   if(startup!=16'hFFFF)startup<=startup+1;
-   rs<={rs[0],clear};
- end
- wire reset=startup!=16'hFFFF || rs[1] || !on;
+ always @(posedge clk) if(startup!=16'hFFFF)startup<=startup+1;
+ wire reset=startup!=16'hFFFF;
  reg [2:0] fs=0;
  always @(posedge clk) fs<={fs[1:0],frame_begin};
  wire frame_tick=fs[1] && !fs[2];
- wire key_valid,keyboard_fault;
- wire [7:0] key_code,last_scan;
- Keyboard_Input keyboard(clk,reset,PS2Clk,PS2Data,key_valid,key_code,last_scan,keyboard_fault);
+ wire keyboard_fault;
+ wire [7:0] last_scan;
+ Keyboard_Input keyboard(clk,reset,PS2Clk,PS2Data,key_valid,key_code,last_scan,arrows,keyboard_fault);
  // Synchronize buttons, then require 20 consecutive 1 ms samples before changing state.
  (* ASYNC_REG="TRUE" *) reg [4:0] b1=0,b2=0;
  reg [4:0] stable=0,press=0;
@@ -65,7 +66,10 @@ module Keyboard_Board(input clk,input on,input clear,
  reg [4:0] count=0;
  reg overflow=0;
  wire editor_ready,display_busy,changed;
- wire push=(key_valid && key_code!=8'hC0) || press[4];
+ wire graph_key=key_code==`LEFT || key_code==`RIGHT || key_code==`UP || key_code==`DOWN || key_code=="+" ||
+   key_code=="=" || key_code=="-" || key_code==`ENTER || key_code==`BACK || key_code==`DELETE;
+ assign key_eaten=key_code==`ESC || (graph_view && graph_key);
+ wire push=(key_valid && key_code!=8'hC0 && !key_eaten) || press[4];
  wire pop=count!=0 && editor_ready && !changed && !toolbar_changed;
  wire take_push=push && (count<16 || pop);
  always @(posedge clk) begin
@@ -83,27 +87,21 @@ module Keyboard_Board(input clk,input on,input clear,
  wire [5:0] read_index,export_length;
  wire [7:0] read_token,export_token;
  wire [4:0] export_index;
- wire submit,accepted,parse_done,parse_bad;
+ wire submit,accepted;
  Equation_Editor editor(.clk(clk),.reset(reset),.event_valid(pop),.event_code(fifo[rp]),
   .display_busy(display_busy),.parse_done(parse_done),.parse_bad(parse_bad),.ready(editor_ready),
   .changed(changed),.slot(slot),.length(length),.cursor(cursor),.status(status),
   .read_index(read_index),.read_token(read_token),.submit(submit),.export_length(export_length),
   .export_index(export_index),.export_token(export_token),.accepted(accepted));
- // The exported snapshot stays unchanged while the parser reads it. The parser waits for the link.
- wire pw_we,parse_blank,link_busy;
- wire [9:0] pw_addr;
- wire [39:0] pw_data;
- wire [3:0] done_slot;
- Parser parser(.clk(clk),.start(submit),.slot({1'b0,slot}),.hold(link_busy || pw_we),.busy(),
+ // The exported snapshot stays unchanged while the parser reads it.
+ Parser parser(.clk(clk),.start(submit),.slot({1'b0,slot}),.hold(1'b0),.busy(),
   .t_slot(),.t_idx(export_index),.t_tok(export_token),.t_len(export_length),
   .pw_we(pw_we),.pw_addr(pw_addr),.pw_data(pw_data),.done(parse_done),.done_slot(done_slot),
   .bad(parse_bad),.blank(parse_blank),.bad_pos());
- // packet: 1 = a step {address, step}, 2 = done {slot, bad, blank}
- Link_Tx link(.clk(clk),.go(pw_we || parse_done),
-  .packet(pw_we ? {8'd1,6'd0,pw_addr,pw_data} : {8'd2,4'd0,done_slot,6'd0,parse_bad,parse_blank,40'd0}),
-  .busy(link_busy),.tx(link_tx));
- Equation_Display screen(.clk(clk),.reset(reset),.refresh(changed || toolbar_changed),.frame_tick(frame_tick),
-  .length(length),.cursor(cursor),.slot(slot),.status(status),.page(page),.choice(choice),
+ reg view_d=0;
+ always @(posedge clk) view_d<=graph_view;
+ Equation_Display screen(.clk(clk),.reset(reset),.refresh(changed || toolbar_changed || graph_view!=view_d),.frame_tick(frame_tick),
+  .length(length),.cursor(cursor),.slot(slot),.status(graph_view && status<2 ? 4'd7 : status),.page(page),.choice(choice),
   .read_index(read_index),.read_token(read_token),.pixel_index(pixel_index),.pixel_colour(colour),.busy(display_busy));
  assign led={overflow,keyboard_fault,display_busy,accepted,1'b0,slot,last_scan};
 endmodule

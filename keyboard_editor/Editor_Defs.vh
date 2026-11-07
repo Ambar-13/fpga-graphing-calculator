@@ -16,3 +16,4 @@
 `define DELETE 8'h09
 `define CLEAR 8'h0C
 `define ENTER 8'h0D
+`define ESC 8'hC1

@@ -11,6 +11,7 @@ module Keyboard_Input(
     output reg key_valid = 0,
     output reg [7:0] key_code = 0,
     output reg [7:0] last_scan = 0,
+    output reg [3:0] arrows = 0,        // held down: {up, down, left, right}
     output reg fault = 0
 );
 
@@ -37,6 +38,24 @@ module Keyboard_Input(
 
     wire shifted = shift_l | shift_r;
     reg [7:0] decoded;
+
+    // function names can be typed: keep the last two letters, a whole name becomes its key.
+    // an h straight after sin, cos or tan swaps it for sinh, cosh or tanh.
+    reg [7:0] l1 = 0, l2 = 0;
+    reg [7:0] last_fn = 0;
+    reg [7:0] held = 0;
+    reg [7:0] name;
+    always @* begin
+        case ({l2, l1, byte_data})
+            {8'h1B, 8'h43, 8'h31}: name = 8'h80;    // sin
+            {8'h21, 8'h44, 8'h1B}: name = 8'h81;    // cos
+            {8'h2C, 8'h1C, 8'h31}: name = 8'h82;    // tan
+            {8'h4B, 8'h44, 8'h34}: name = 8'h87;    // log
+            {8'h1C, 8'h32, 8'h1B}: name = 8'h8A;    // abs
+            {8'h15, 8'h2D, 8'h2C}: name = 8'h89;    // the qrt of sqrt
+            default: name = (l1 == 8'h4B && byte_data == 8'h31) ? 8'h86 : 8'h00;    // ln
+        endcase
+    end
 
     // Translate scan codes into editor commands or characters.
     always @* begin
@@ -84,7 +103,7 @@ module Keyboard_Input(
                 8'h66: decoded = ctrl ? `CLEAR : `BACK;
                 8'h5A: decoded = `ENTER;
                 8'h0D: decoded = `TAB;
-                8'h76: decoded = `HOME;
+                8'h76: decoded = `ESC;
 
                 // F1 to F7 select equation slots.
                 8'h05: decoded = 8'hB0;
@@ -139,6 +158,12 @@ module Keyboard_Input(
         // These outputs are one-cycle pulses.
         byte_valid <= 0;
         key_valid <= 0;
+
+        if (held != 0) begin
+            key_code <= held;
+            key_valid <= 1;
+            held <= 0;
+        end
 
         if (reset) begin
             bit_count <= 0;
@@ -209,7 +234,29 @@ module Keyboard_Input(
                     else if (!released && decoded != 0) begin
                         key_code <= decoded;
                         key_valid <= 1;
+                        l1 <= 0;
+                        l2 <= 0;
+                        last_fn <= 0;
                     end
+                    else if (!released && !extended) begin
+                        l1 <= (name != 0) ? 8'h00 : byte_data;
+                        l2 <= (name != 0) ? 8'h00 : l1;
+                        last_fn <= name;
+                        if (name != 0) begin
+                            key_code <= name;
+                            key_valid <= 1;
+                        end
+                        else if (byte_data == 8'h33 && last_fn >= 8'h80 && last_fn <= 8'h82) begin
+                            key_code <= `BACK;              // takes the empty sin( back out
+                            key_valid <= 1;
+                            held <= last_fn + 8'd3;
+                        end
+                    end
+
+                    if (byte_data == 8'h75) arrows[3] <= !released;
+                    if (byte_data == 8'h72) arrows[2] <= !released;
+                    if (byte_data == 8'h6B) arrows[1] <= !released;
+                    if (byte_data == 8'h74) arrows[0] <= !released;
 
                     if (byte_data == 8'hAA) begin
                         shift_l <= 0;

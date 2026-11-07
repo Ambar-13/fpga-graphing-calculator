@@ -53,13 +53,18 @@ module Equation_Editor(input clk,reset,input event_valid,input [7:0] event_code,
      default:;
    endcase
  end
+ // + - * = after a finished power or bottom of a fraction go after it, so x^2+1 types as it reads.
+ wire is_sign=event_code=="+" || event_code=="-" || event_code=="*" || event_code=="=";
+ wire finished=cursor!=0 && cursor<length &&
+   ((token[cursor]==`PEND && token[cursor-1]!=`POWER) || (token[cursor]==`FEND && token[cursor-1]!=`BAR));
+ wire [6:0] put_at=(is_sign && finished)?cursor+7'd1:cursor;
  // Insertion helper sets up a sequential copy; it does not shift 60 tokens in one clock.
  task insert(input [2:0] count,input [7:0] a,b,c);
    begin
      if(length+count>60) begin status<=4;changed<=1;end
      else begin
-       begin_at<=cursor; insert_count<=count;insert0<=a;insert1<=b;insert2<=c;
-       edit_kind<=0;new_length<=length+count;new_cursor<=cursor+1;
+       begin_at<=put_at; insert_count<=count;insert0<=a;insert1<=b;insert2<=c;
+       edit_kind<=0;new_length<=length+count;new_cursor<=put_at+1;
        i<=0;state<=BUILD;status<=0;accepted<=0;
      end
    end

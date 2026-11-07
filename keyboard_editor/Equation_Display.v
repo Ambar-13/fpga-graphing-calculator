@@ -83,7 +83,6 @@ module Equation_Display(input clk,reset,input refresh,input frame_tick,
    endcase
  endfunction
  wire [7:0] slot_digit=slot_copy<3 ? 8'd49+slot_copy : 8'd46+slot_copy;
- wire [7:0] slot_letter=slot_copy<3 ? "f":"s";
  wire [5:0] g=groups[depth-1];
  wire [9:0] child_w=w==0?10'd6:w;
  wire [9:0] fraction_w=(num_width[g]>child_w?num_width[g]:child_w)+4;
@@ -210,15 +209,15 @@ module Equation_Display(input clk,reset,input refresh,input frame_tick,
        clear_addr<=0;state<=CLEAR_FB;
      end
      CLEAR_FB:if(clear_addr==6143)state<=HEADER;else clear_addr<=clear_addr+1;
-     HEADER:draw_text(2,0,{64'd0,32'h54494445,8'h20,slot_digit,slot_letter},7,5,0,STATUS);
+     HEADER:draw_text(2,0,{48'd0,slot_digit,slot_copy<3?72'h206576727563204432:72'h206570616873204433},10,5,0,STATUS); // 2D curve 1, 3D shape 1
      STATUS:begin
        case(status_copy)
-         1:draw_text(2,45,128'h59444145522044494c4156,11,7,0,TOOLBAR); // VALID READY
-         2:draw_text(2,45,128'h5952544552205841544e5953,12,6,0,TOOLBAR);
-         3:draw_text(2,45,128'h534e454b4f542032333e,10,6,0,TOOLBAR);
-         4:draw_text(2,45,128'h4c4c554620524f54494445,11,6,0,TOOLBAR);
-         5:draw_text(2,45,128'h342048545045442058414d,11,6,0,TOOLBAR);
-         default:draw_text(2,45,128'h4b43454843203d205245544e45,13,3,0,TOOLBAR);
+         1:draw_text(2,45,128'h6e77617244,5,7,0,TOOLBAR); // Drawn
+         2:draw_text(2,45,128'h616c756d726f66206b63656843,13,6,0,TOOLBAR); // Check formula
+         3,4:draw_text(2,45,128'h676e6f6c206f6f54,8,6,0,TOOLBAR); // Too long
+         5:draw_text(2,45,128'h73726579616c20796e616d206f6f54,15,6,0,TOOLBAR); // Too many layers
+         7:draw_text(2,45,128'h74696465203d20637345,10,3,0,TOOLBAR); // Esc = edit
+         default:draw_text(2,45,128'h77617264203d207265746e45,12,3,0,TOOLBAR); // Enter = draw
        endcase
        toolbar_index<=0;
      end
