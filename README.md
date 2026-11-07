@@ -14,8 +14,8 @@ press Enter, and the graph appears: 2D curves or 3D shapes.
 ## Using it
 
 Type a formula and press Enter. If it is right the graph appears on the graph screen and the keys
-move to the graph; the typing screen says `Esc = edit`. If not, it says `Check formula`. 2D formulas use x only
-(`y=x^2` is fine) and a 3D formula with x, y and z needs an equals sign, or it says `Cannot display`. Typing anything takes the keys
+move to the graph; the typing screen says `Esc = edit`. If not, it says `Check formula`. 2D formulas use x, and y can
+appear as plain terms with an equals sign (`y=x^2`, `2x=3y+1`). A 3D formula with x, y and z needs an equals sign. Anything else says `Cannot display`. Typing anything takes the keys
 back to the formula, and Esc swaps them.
 
 Typing:

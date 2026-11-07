@@ -36,7 +36,7 @@ module Parser (
                LPAR = 8'hFF;
     localparam PI = 32'h0003243F, E = 32'h0002B7E1;
 
-    localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7, ERR2 = 8;
+    localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7, ERR2 = 8, TRK = 9;
     // last thing nothing, '(', operator or value
     localparam P_NONE = 0, P_OPEN = 1, P_OP = 2, P_VAL = 3;
 
@@ -45,8 +45,19 @@ module Parser (
     reg [5:0] i = 0;                // token index
     reg [5:0] n = 0;                // steps written
     reg [1:0] prev = P_NONE;
-    reg [2:0] used = 0;             // z, y, x seen in this formula
+    // plain terms add up here so they can cancel
+    reg signed [11:0] nx = 0, ny = 0, nz = 0;
+    reg [2:0] other = 0;            // z, y, x used inside a bigger term
+    reg [2:0] plain = 0;            // variable waiting to see what follows it
+    reg plain_neg = 0;
+    reg [7:0] plain_k = 0;          // number in front of it
+    localparam T_START = 0, T_NUM = 1, T_MUL = 2, T_OTHER = 3;
+    reg [1:0] term = T_START;       // how far into the current term
+    reg term_neg = 0;
+    reg [7:0] coef = 0;
+    reg [3:0] depth = 0;            // brackets open
     reg has_eq = 0;
+    reg [1:0] eqs = 0;              // equals signs outside brackets
     reg y_first = 0;                // 2D formula started with y
 
     reg [7:0] st [0:15];            // operator stack
@@ -106,6 +117,14 @@ module Parser (
     wire [19:0] wnext = whole * 10 + dig;
     wire [31:0] numval = {whole, 16'd0} + frac16;
 
+    wire [2:0] used = other | {nz != 0, ny != 0, nx != 0};
+    // 2D 2x=3y has plain y so it can be solved
+    wire solve_y = s < 3 && has_eq && eqs == 1 && ny != 0 && !other[1];
+    wire plain_sub = plain_neg ^ (eqs == 0);    // left side counts negative
+    wire [2:0] var_bit = (c == "x") ? 3'b001 : (c == "y") ? 3'b010 : (c == "z") ? 3'b100 : 3'b000;
+    wire is_sign = c == "+" || c == "-" || c == "=";
+    wire [11:0] coef_next = coef * 10 + dig;
+
     wire pop_more = sp != 0 && top >= ADD && top <= EQ &&
                     (prec(top) > prec(o) || (prec(top) == prec(o) && o != POW));
 
@@ -129,14 +148,66 @@ module Parser (
                 sp <= 0;
                 prev <= P_NONE;
                 innum <= 0;
-                used <= 0;
+                nx <= 0;
+                ny <= 0;
+                nz <= 0;
+                other <= 0;
+                plain <= 0;
+                term <= T_START;
+                term_neg <= 0;
+                depth <= 0;
                 has_eq <= 0;
+                eqs <= 0;
                 y_first <= 0;
                 no_draw <= 0;
                 state <= FETCH;
             end
 
-            FETCH: state <= TOK;
+            FETCH: state <= TRK;
+
+            // look at each token once for the cancel count
+            TRK: begin
+                state <= TOK;
+                if (plain != 0) begin
+                    if (at_end || (depth == 0 && is_sign)) begin
+                        if (plain[0]) nx <= plain_sub ? nx - plain_k : nx + plain_k;
+                        if (plain[1]) ny <= plain_sub ? ny - plain_k : ny + plain_k;
+                        if (plain[2]) nz <= plain_sub ? nz - plain_k : nz + plain_k;
+                    end
+                    else other <= other | plain;
+                end
+                plain <= 0;
+                if (at_end) term <= T_OTHER;
+                else if (var_bit != 0) begin
+                    if (term != T_OTHER && depth == 0) begin
+                        plain <= var_bit;
+                        plain_neg <= term_neg;
+                        plain_k <= (term == T_START) ? 8'd1 : coef;
+                    end
+                    else other <= other | plain | var_bit;
+                    term <= T_OTHER;
+                end
+                // sign after * or ^ stays in the term
+                else if (is_sign && depth == 0 && !(prev == P_OP && !innum && term != T_START)) begin
+                    if (c == "=" && eqs != 2) eqs <= eqs + 1;
+                    if (term != T_START) begin
+                        term <= T_START;
+                        term_neg <= c == "-";
+                    end
+                    else if (c == "-") term_neg <= !term_neg;
+                end
+                // read the number in front of a variable
+                else if (is_digit && (term == T_START || term == T_NUM)) begin
+                    coef <= (term == T_START) ? dig : coef_next[7:0];
+                    term <= (term == T_NUM && coef_next > 255) ? T_OTHER : T_NUM;
+                end
+                else if (c == "*" && term == T_NUM) term <= T_MUL;
+                else begin
+                    term <= T_OTHER;
+                    if (is_func || c == "(") depth <= depth + 1;
+                    else if (c == ")") depth <= depth - 1;
+                end
+            end
 
             TOK: begin
                 if (n >= 62 || sp >= 15)
@@ -145,12 +216,12 @@ module Parser (
                 else if (y_first) begin
                     y_first <= 0;
                     if (c == "=") begin
+                        ny <= 0;
                         i <= i + 1;
                         state <= FETCH;
                     end
                     else begin
                         put(OPY, 0);
-                        used[1] <= 1;
                         prev <= P_VAL;
                     end
                 end
@@ -171,8 +242,8 @@ module Parser (
                 end
                 else if (at_end) begin
                     if (prev == P_OP || prev == P_OPEN || (prev == P_NONE && i != 0)) state <= ERR;
-                    // 2D only has x, and 3D needs an equals for x y z
-                    else if ((&used && !has_eq) || (s < 3 && (used[2:1] != 0 || has_eq))) begin
+                    // 2D only has x and 3D needs an equals
+                    else if ((&used && !has_eq) || (s < 3 && (used[2] || (!solve_y && (used[1] || has_eq))))) begin
                         no_draw <= 1;
                         state <= ERR;
                     end
@@ -207,9 +278,9 @@ module Parser (
                 end
                 else if (c == "x" || c == "y" || c == "z" || c == 8'h8B || c == 8'h8C || c == 8'h8D) begin
                     case (c)
-                        "x": begin put(OPX, 0); used[0] <= 1; end
-                        "y": begin put(OPY, 0); used[1] <= 1; end
-                        "z": begin put(OPZ, 0); used[2] <= 1; end
+                        "x": put(OPX, 0);
+                        "y": put(OPY, 0);
+                        "z": put(OPZ, 0);
                         8'h8B: put(NUM, PI);
                         8'h8C: put(NUM, E);
                         default: put(ANS, 0);
@@ -304,7 +375,17 @@ module Parser (
             end
 
             FIN: begin
-                if (sp == 0) begin
+                // divide by the number on y
+                if (sp == 0 && solve_y) begin
+                    if (n >= 62) state <= ERR;
+                    else begin
+                        put(NUM, {{4{ny[11]}}, ny, 16'd0});
+                        st[0] <= DIV;
+                        sp <= 1;
+                        ny <= 0;
+                    end
+                end
+                else if (sp == 0) begin
                     put(END, 0);
                     state <= LAST;
                 end
