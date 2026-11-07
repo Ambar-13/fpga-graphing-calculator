@@ -1,124 +1,118 @@
-# EE2026 Final Project: graphing calculator
+# fpga-graphing-calculator
 
-A graphing calculator on one Basys 3 with two OLEDs, one for typing and one for graphs. A USB keyboard
-types the formulas and a USB mouse works the graph, one at a time in the same port. Type a formula,
-press Enter, and the graph appears: 2D curves or 3D shapes.
+![The calculator running on a Basys 3, with one small screen on each side](docs/board.jpg)
 
-## Build it
+You type a formula on a USB keyboard and it draws the graph, in 2D or 3D, on a screen about the size of a stamp. There is no processor and no software running on it. The typing, the algebra, sin and cos, the shading and every pixel are done by circuits we described in Verilog, on one small FPGA (a Basys 3).
 
-1. Open `FDP2026.xpr` in Vivado. Every source and data file is already in the project; the top
-   is `My_Top_Module`.
-2. Generate Bitstream and program the board.
-3. With the board off: typing OLED on JA, graph OLED on JC, keyboard in the USB port.
+Four of us built it for EE2026 Digital Design at the National University of Singapore, in October and November 2026. It works on the real board and fills 98.91% of the chip's lookup tables, the small blocks all the logic is made from.
 
-## Using it
-
-Type a formula and press Enter. If it is right the graph appears on the graph screen and the keys
-move to the graph; the typing screen says `Esc = edit`. If not, it says `Check formula`. 2D formulas use x, and y can
-appear as plain terms with an equals sign (`y=x^2`, `2x=3y+1`). A 3D formula with x, y and z needs an equals sign. Anything else says `Cannot display`. Typing anything takes the keys
-back to the formula, and Esc swaps them.
-
-Typing:
-
-| Key | Does |
-|---|---|
-| F1-F3 | 2D curves 1-3 |
-| F4-F7 | 3D shapes 1-4 |
-| `sin` `cos` `tan` `sinh` `cosh` `tanh` `ln` `log` `sqrt` `abs` | type the name, the bracket opens by itself |
-| `/` and `^` | stacked fraction and power; `+ - * =` step out of them |
-| E and P | e and pi |
-| Backspace, Ctrl + Backspace | delete, clear the line |
-| F8 and the buttons | function toolbar |
-
-With the keys on the graph, keys or board buttons:
-
-| Key | 2D | 3D |
+| Typing a formula | Two curves and where they cross | A sphere cut by a plane |
 |---|---|---|
-| Arrows | move (with trace on: move the trace) | turn |
+| ![The typing screen, part way through a formula](docs/typing.jpg) | ![cos(x)+cos(2x), 3-x and a ramp, with one crossing marked 1,2](docs/curves.jpg) | ![x^2+y^2+z^2=9 with x+y+z=1](docs/sphere.jpg) |
+
+## what it can do, and who made it
+
+It finds roots, crossings and tangents in 2D, and the line where two planes meet in 3D. Even `8+5` works: trace the line it draws and it reads y=13.
+
+**The engine, the drawing unit and 3D: [Ambar](https://github.com/Ambar-13)**
+
+- The engine runs a formula as a list of steps on a stack 8 deep, in degrees or radians. A divider and a CORDIC unit give sin, cos, exp, sinh, cosh, ln and square root, and tan, tanh, log and powers are built from those.
+- The drawing unit makes the lines, text and shaded triangles for both modes. It draws each picture out of sight and then swaps it in, so you never see one half done.
+- 3D holds up to four shapes and works out for itself whether each one is a plane, a surface or something like a sphere. You can turn, move and zoom, and zooming works the shape out again at the new size.
+- Joining it all up: two screens in step, and a keyboard or a mouse on the same USB port.
+
+**2D graphs: [Natarajan](https://github.com/anandsri122201-hue)**
+
+- Up to three curves in three colours. `1/0` leaves a gap, and the two halves of `1/x` aren't joined by a false line.
+- The axes, grid and numbers rescale in steps of 1, 2 and 5 over 15 zoom levels.
+- Roots and crossings are found by looking for a change of sign, then halving the gap until it closes in. Each crossing is labelled with its x and y.
+- Trace reads x and y along a curve. The tangent tool adds the slope, the tangent line and a dashed curve of the derivative.
+
+**The parser and the mouse: [Nilana](https://github.com/Irobot-2000)**
+
+- The parser turns what you typed into a program of up to 64 steps, using the shunting-yard method. It knows that `2^3^2` goes right to left, what `-x^2` means, and that `2sin(x)` is a multiplication.
+- A mistake shows `Check formula` and draws nothing. In 2D it can also solve a straight line like `2x=3y+1`.
+- The pointer is drawn on top of the graph and swaps colours while you hold a button.
+
+**The keyboard and the equation editor: [Atharva](https://github.com/AtharvaShukla007)**
+
+- It reads the keyboard's own key codes, including key releases, Num Lock, the arrows and function names typed letter by letter.
+- Fractions and powers sit where they would on paper. Typing `/` wraps the number before it into a fraction, and long formulas scroll to keep the cursor in view.
+- F1 to F7 pick one of seven slots. Each one remembers its formula and where your cursor was.
+
+## build it
+
+You need a Basys 3, two Pmod OLEDrgb screens, a USB keyboard and Vivado.
+
+1. Open `FDP2026.xpr`. Every file is already in the project and the top is `My_Top_Module`.
+2. Generate the bitstream.
+3. With the board off, plug the typing screen into JA, the graph screen into JC and the keyboard into the USB port. Then program it.
+
+## use it
+
+Type `sin(x)` and press Enter. The curve appears on the other screen, and the arrow keys now move the graph. Press Esc to go back to the formula.
+
+For 3D, put `sw[14]` up, press F4 and type `x^2+y^2+z^2=9`. That is the sphere above.
+
+F1 to F3 hold three curves and F4 to F7 hold four shapes. If it can't read your formula it says `Check formula`. If it can read it but not draw it, it says `Cannot display`.
+
+| Keys on the graph | 2D | 3D |
+|---|---|---|
+| Arrows | move | turn |
 | `+` `-` | zoom | zoom |
-| Enter | pick the traced curve | reset view |
+| Enter | pick the next curve | reset the view |
 
-Mouse: swap it for the keyboard in the USB port and put `sw[10]` up (down again for the keyboard).
-The typing screen says `Mouse mode`, and your formulas stay.
-
-| Mouse | 2D | 3D |
+| Switch | 2D | 3D |
 |---|---|---|
-| Move | moves the trace when it is on | |
-| Left drag | moves the graph | turns |
-| Right drag | | moves along the floor |
-| Wheel | zoom | zoom |
-| Left click | picks a curve | |
+| `sw[0]` | trace a curve | spin |
+| `sw[1]` | roots | |
+| `sw[2]` | crossings | where surfaces meet |
+| `sw[3]` | tangent | arrows move along the floor |
+| `sw[4]` | | up and down zoom |
+| `sw[5]` | reset the view | show the range |
+| `sw[6]` | clear the tools | |
+| `sw[12]` | up and down zoom | |
+| `sw[13]` | degrees | degrees |
 
-Switches:
+For a mouse, swap it into the USB port and put `sw[10]` up. Dragging moves a 2D graph or turns a 3D one, and the wheel zooms.
 
-| Switch | Does |
-|---|---|
-| `sw[14]` | 3D, down for 2D |
-| `sw[10]` | up = mouse in the USB port, down = keyboard |
-| `sw[13]` | degrees instead of radians |
-| `sw[12]` | 2D: up and down zoom |
-| `sw[0]` | 2D trace, 3D spin |
-| `sw[1]` | 2D roots |
-| `sw[2]` | 2D crossings, 3D where surfaces meet |
-| `sw[3]` | 2D tangent, 3D arrows move along the floor |
-| `sw[4]` | 3D up and down zoom |
-| `sw[5]` | 2D reset view, 3D range box |
-| `sw[6]` | 2D clear tools |
-
-LEDs while on the graph: `[15:14]` mode, `[10]` the last formula has an error, `[9:7]` f1-f3 in use,
-`[5:2]` 2D tools on, `[1]` drawing, `[0]` 3D building. The 7-segment shows `Ed`, `2d` or `3d`.
-
-## How it fits together
+## how it works
 
 ```
-Keyboard_Input -> Equation_Editor -> Parser -> Calc_Engine (step memory, Evaluator, Divider, Cordic_Unit)
-                       |                          ^           ^
-                Equation_Display                  |           | aux: divide / CORDIC
-                       |              Graph2D_Mode, Graph3D
-                       |                          |
-                       |             Draw_Unit -> Picture_Memory
-                 OLED on JA                 OLED on JC
+keyboard -> Equation_Editor -> Parser -> Calc_Engine <- Graph2D_Mode, Graph3D
+                  |                                          |
+            typing screen                               Draw_Unit -> Picture_Memory -> graph screen
 ```
 
-Only the mode on screen uses the engine and the drawing unit; the top switches modes only when
-the old one is idle.
+The parser turns `x^2+1` into a short list of steps for a stack machine: push x, push 2, power, push 1, add. To draw a curve, the engine runs that list once for each column of the screen.
 
-## Folders
+All numbers are 32 bits with 16 after the point. Each result also carries a flag that says whether it means anything, so `1/0` leaves a gap in the curve.
 
-| Folder | What |
+sin, cos, exp, ln and square root all come from one CORDIC unit, which finds them with only shifts and adds. tan, log and powers are built on those.
+
+In 3D, the engine first works out what kind of shape you typed: a plane, a surface, or something like a sphere that needs a front and a back. It then samples the shape on a 13 by 13 grid, and the drawing unit fills it with triangles and a depth check, so near things hide far ones.
+
+| Folder | What is in it |
 |---|---|
-| `calc/` | engine, divider, CORDIC, drawing unit, picture memory, font, 3D mode |
-| `keyboard_editor/` | keyboard, equation editor and its screen |
-| `parser/` | typed tokens to the engine's step list |
-| `graph2d/` | 2D mode: sampling, roots, crossings, trace, tangent, drawing |
-| `mouse_cursor/` | the mouse, on top of the course's optional driver |
-| `FDP2026.srcs/` | the top (`My_Top_Module.v`), the course's OLED driver, the pin file |
-| `calc/model/` | Python that makes the `.mem` files: `python3 calc/model/make_mem.py` |
+| `calc/` | engine, CORDIC, divider, drawing unit, 3D mode |
+| `graph2d/` | 2D mode |
+| `parser/` | typed symbols to steps |
+| `keyboard_editor/` | keyboard, equation editor, typing screen |
+| `mouse_cursor/` | mouse |
+| `FDP2026.srcs/` | the top module, the pin file and the drivers we were given |
 
-## Numbers
+## our favourite bug
 
-Q16.16 everywhere: 32-bit signed, 16 bits after the point. Every result has a valid flag;
-overflow, divide by zero, ln of a negative and so on give valid = 0, drawn as a gap.
+We checked the engine and 3D mode in a simulator against a Python copy, and they matched bit for bit. Then we put a sphere on the real board and only one corner of it showed up.
 
-## For whoever adds a part
+The synthesis tool had dropped the sign bit in one multiply, so every negative position became huge. `Graph3D.v` now multiplies the sizes first and puts the sign back afterwards, and the whole sphere appears.
 
-**Key codes** (`Keyboard_Input` -> `Equation_Editor`): ASCII for `0-9 . + - * / ^ ( ) , = x y z t i a b c d`;
-`80`-`8D` for sin( cos( tan( sinh( cosh( tanh( ln( log( e^( sqrt( abs( pi e ans` (a function key is
-one token and includes its `(`); `01` `02` `08` `0C` `0D` left, right, delete, clear, enter;
-`A1`-`A4` 3D tools; `E0`-`E7` 2D tools (trace, roots, crossings, tangent, preset, clear,
-reset view).
+## making it fit
 
-**Slots**: 0-2 = 2D f1-f3, 3-6 = 3D s1-s4. Step memory 8-15 are built-in programs; the parser
-writes slots 0-6.
+Our first full version needed 124% of the chip. Getting it down to 98.91% was half the fun.
 
-**Evaluate a formula**: pulse `ev_start` with `ev_slot` and `ev_x/y/z`, wait for `ev_done`, read
-`ev_value` and `ev_valid`. About 50-500 clocks.
+One big saving came from 3D mode. It had eleven separate chains of adders to work out what kind of shape you typed, but it only needs that answer once per shape. Now one adder does all eleven sums in turn. That took 3D from 7,051 lookup tables to 5,648, and it costs 52 clock ticks, about a millionth of a second.
 
-**Divide or CORDIC directly**: pulse `aux_start` with `aux_op` (0 divide, 1-5 CORDIC modes) and
-`aux_a`, `aux_b`; wait for `aux_done`; read `aux_r0`. Only taken while the engine is idle.
+We also moved the widest adders into the chip's multiplier blocks, which had room to spare, and kept the tools we liked most. The maximum and minimum finder, the area under a curve and the line fit are in the history if you'd like to bring them back on a bigger board.
 
-**Draw on the right screen**: set the inputs, pulse `go`, wait for `busy` to drop. Commands:
-0 clear, 1 pixel, 2 line, 3 triangle, 4 filled rectangle, 5 character (5x7), 6 flip (show the
-picture). Colours are palette numbers, hue x 16 + shade (f1 red `3F`, f2 blue `5F`, f3 teal `7F`).
-
-**Clocks**: 50 MHz (`clk / 2`) for everything except the OLED (6.25 MHz).
+The main logic runs at 50 MHz, half the speed of the board's own clock.
