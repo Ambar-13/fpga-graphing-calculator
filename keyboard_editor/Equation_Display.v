@@ -331,6 +331,7 @@ module Equation_Display (
                         TOOLBAR);  // too many layers
                     7: draw_text(2, 45, 128'h74696465203d20637345, 10, 3, 0, TOOLBAR);  // Esc = edit
                     8: draw_text(2, 45, 128'h65646f6d206573756f4d, 10, 3, 0, TOOLBAR);  // mouse mode
+                    9: draw_text(2, 45, 128'h79616c7073696420746f6e6e6143, 14, 6, 0, TOOLBAR);  // cannot display
                     default: draw_text(2, 45, 128'h77617264203d207265746e45, 12, 3, 0,
                         TOOLBAR);  // Enter = draw
                 endcase

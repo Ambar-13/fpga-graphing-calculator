@@ -7,7 +7,7 @@ module Equation_Editor (
     input event_valid,
     input [7:0] event_code,
     input display_busy,
-    input parse_done, parse_bad,
+    input parse_done, parse_bad, parse_no_draw,
     output ready,
     output reg changed = 0,
     output reg [2:0] slot = 0,
@@ -23,7 +23,7 @@ module Equation_Editor (
     output reg accepted = 0
 );
     // status 0 editing, 1 valid, 2 error
-    // 3-4 too long, 5 nesting, 6 checking
+    // 3-4 too long, 5 nesting, 6 checking, 9 cannot display
 
     // token is the line being edited, temporary its next version
     // saved holds 7 equations of 64 entries
@@ -446,7 +446,7 @@ module Equation_Editor (
             // the parser answers here
             WAIT_PARSE: if (parse_done) begin
                 accepted <= !parse_bad && export_length != 0;
-                status <= parse_bad || export_length == 0 ? 2 : 1;
+                status <= parse_no_draw ? 9 : parse_bad || export_length == 0 ? 2 : 1;
                 state <= FINISH;
             end
             default: state <= IDLE;

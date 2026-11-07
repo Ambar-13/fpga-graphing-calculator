@@ -26,6 +26,7 @@ module Parser (
     output reg [3:0] done_slot = 0,
     output reg bad = 0,
     output reg blank = 0,           // nothing was typed
+    output reg no_draw = 0,         // valid maths but this slot cannot show it
     output reg [4:0] bad_pos = 0
 );
 
@@ -44,6 +45,9 @@ module Parser (
     reg [5:0] i = 0;                // token index
     reg [5:0] n = 0;                // steps written
     reg [1:0] prev = P_NONE;
+    reg [2:0] used = 0;             // z, y, x seen in this formula
+    reg has_eq = 0;
+    reg y_first = 0;                // 2D formula started with y
 
     reg [7:0] st [0:15];            // operator stack
     reg [4:0] sp = 0;
@@ -125,6 +129,10 @@ module Parser (
                 sp <= 0;
                 prev <= P_NONE;
                 innum <= 0;
+                used <= 0;
+                has_eq <= 0;
+                y_first <= 0;
+                no_draw <= 0;
                 state <= FETCH;
             end
 
@@ -133,6 +141,24 @@ module Parser (
             TOK: begin
                 if (n >= 62 || sp >= 15)
                     state <= ERR;
+                // in 2D y=x^2 just means x^2
+                else if (y_first) begin
+                    y_first <= 0;
+                    if (c == "=") begin
+                        i <= i + 1;
+                        state <= FETCH;
+                    end
+                    else begin
+                        put(OPY, 0);
+                        used[1] <= 1;
+                        prev <= P_VAL;
+                    end
+                end
+                else if (s < 3 && i == 0 && c == "y" && !at_end) begin
+                    y_first <= 1;
+                    i <= i + 1;
+                    state <= FETCH;
+                end
                 else if (innum && !(is_digit || c == ".")) begin
                     put(NUM, numval);
                     innum <= 0;
@@ -143,8 +169,15 @@ module Parser (
                     o_tok <= 0;
                     state <= OPS;
                 end
-                else if (at_end)
-                    state <= (prev == P_OP || prev == P_OPEN) ? ERR : FIN;
+                else if (at_end) begin
+                    if (prev == P_OP || prev == P_OPEN || (prev == P_NONE && i != 0)) state <= ERR;
+                    // 2D only has x, and 3D needs an equals for x y z
+                    else if ((&used && !has_eq) || (s < 3 && (used[2:1] != 0 || has_eq))) begin
+                        no_draw <= 1;
+                        state <= ERR;
+                    end
+                    else state <= FIN;
+                end
                 // reading a number
                 else if (is_digit || c == ".") begin
                     if (!innum) begin
@@ -174,9 +207,9 @@ module Parser (
                 end
                 else if (c == "x" || c == "y" || c == "z" || c == 8'h8B || c == 8'h8C || c == 8'h8D) begin
                     case (c)
-                        "x": put(OPX, 0);
-                        "y": put(OPY, 0);
-                        "z": put(OPZ, 0);
+                        "x": begin put(OPX, 0); used[0] <= 1; end
+                        "y": begin put(OPY, 0); used[1] <= 1; end
+                        "z": begin put(OPZ, 0); used[2] <= 1; end
                         8'h8B: put(NUM, PI);
                         8'h8C: put(NUM, E);
                         default: put(ANS, 0);
@@ -219,6 +252,7 @@ module Parser (
                 else if (c == "+" || c == "-" || c == "*" || c == "/" || c == "^" || c == "=") begin
                     if (prev != P_VAL) state <= ERR;
                     else begin
+                        if (c == "=") has_eq <= 1;
                         o <= bin;
                         o_tok <= 1;
                         state <= OPS;

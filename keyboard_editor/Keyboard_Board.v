@@ -105,6 +105,7 @@ module Keyboard_Board (
     reg [4:0] count = 0;
     reg overflow = 0;
     wire editor_ready, display_busy, changed;
+    wire parse_no_draw;
     // keys the graph keeps for itself
     wire graph_key = key_code == `LEFT || key_code == `RIGHT || key_code == `UP || key_code == `DOWN ||
         key_code == "+" || key_code == "=" || key_code == "-" || key_code == `ENTER;
@@ -143,7 +144,7 @@ module Keyboard_Board (
     wire [4:0] export_index;
     wire submit, accepted;
     Equation_Editor editor (.clk(clk), .reset(reset), .event_valid(pop), .event_code(fifo[rp]),
-        .display_busy(display_busy), .parse_done(parse_done), .parse_bad(parse_bad),
+        .display_busy(display_busy), .parse_done(parse_done), .parse_no_draw(parse_no_draw), .parse_bad(parse_bad),
             .ready(editor_ready), .changed(changed), .slot(slot), .length(length), .cursor(cursor),
                 .status(status), .read_index(read_index), .read_token(read_token), .submit(submit),
                     .export_length(export_length), .export_index(export_index),
@@ -153,7 +154,7 @@ module Keyboard_Board (
     Parser parser (.clk(clk), .start(submit), .slot({1'b0, slot}), .hold(1'b0), .busy(), .t_slot(),
         .t_idx(export_index), .t_tok(export_token), .t_len(export_length), .pw_we(pw_we),
             .pw_addr(pw_addr), .pw_data(pw_data), .done(parse_done), .done_slot(done_slot),
-                .bad(parse_bad), .blank(parse_blank), .bad_pos());
+                .bad(parse_bad), .blank(parse_blank), .no_draw(parse_no_draw), .bad_pos());
     reg view_d = 0, mouse_d = 0;
 
     always @ (posedge clk) begin
