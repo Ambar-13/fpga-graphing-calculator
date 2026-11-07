@@ -44,7 +44,7 @@ module Graph2D_Renderer (
 
     // colours: {hue, shade} numbers of the shared palette (calc/model/make_mem.py)
     localparam WHITE  = 8'hFF;
-    localparam GRID   = 8'h0E;       // light grey
+    localparam GRID   = 8'hFC;       // grey
     localparam BLACK  = 8'h00;
     localparam LABEL  = 8'h06;       // dark grey
     localparam RED    = 8'h3F;       // f1
@@ -56,7 +56,7 @@ module Graph2D_Renderer (
     // drawing unit commands
     localparam CMD_CLEAR = 3'd0, CMD_PIXEL = 3'd1, CMD_LINE = 3'd2, CMD_RECT = 3'd4, CMD_FLIP = 3'd6;
 
-    localparam MIN_TICK_PX = 20;     // min pixels between ticks
+    localparam MIN_TICK_PX = 16;     // min pixels between ticks; grid lines go twice as close
 
     // states
     localparam IDLE = 0, AXES = 1, CLEAR = 2, STEP = 3, XFLOOR_START = 4, XFLOOR_WAIT = 5,
@@ -93,6 +93,7 @@ module Graph2D_Renderer (
     reg signed [31:0] t = 0;                      // tick being drawn
     reg signed [11:0] label_min = 0;              // x labels must start after this
     reg [2:0] cv_slot = 0;                        // 0..2 = f1..f3, 3 = derivative
+    reg [1:0] pass = 0;                           // each curve is drawn 3 times so it is 2 pixels wide
     reg prev_ok = 0;                              // curve existed in the last column
     reg signed [11:0] prev_row = 0;               // and its row
     reg signed [11:0] tan_ra = 0;                 // tangent row at the left edge
@@ -217,6 +218,7 @@ module Graph2D_Renderer (
     wire [7:0] curve_colour = (cv_slot == 0) ? RED : (cv_slot == 1) ? BLUE :
                               (cv_slot == 2) ? TEAL : PURPLE;
     wire [7:0] trace_colour = (trace_slot == 0) ? RED : (trace_slot == 1) ? BLUE : TEAL;
+    wire right_one = (pass == 1), down_one = (pass == 2);
 
     // markers
     wire [1:0] mk_type = mk_data[67:66];
@@ -265,8 +267,8 @@ module Graph2D_Renderer (
             CURVE_DRAW: begin                   // join to the last column (or one pixel)
                 want = curve_draw;
                 r_cmd = prev_ok ? CMD_LINE : CMD_PIXEL;
-                r_x0 = prev_ok ? cc - 1 : cc; r_y0 = prev_ok ? prev_row : r;
-                r_x1 = cc; r_y1 = r;
+                r_x0 = (prev_ok ? cc - 1 : cc) + right_one; r_y0 = (prev_ok ? prev_row : r) + down_one;
+                r_x1 = cc + right_one; r_y1 = r + down_one;
                 r_colour = curve_colour;
             end
             TAN_RIGHT: begin
@@ -317,10 +319,10 @@ module Graph2D_Renderer (
         pr_x = 1; pr_y = 1; pr_colour = BLACK;
         case (state)
             XLABEL_START: begin                 // x-axis number, centred under its tick
-                pr_x = col_w; pr_y = xl_row; pr_align = 1; pr_colour = LABEL; pr_check = 1;
+                pr_x = col_w; pr_y = xl_row; pr_align = 1; pr_colour = LABEL; pr_check = 1; pr_box = 1;
             end
             YLABEL_START: begin                 // y-axis number beside its tick
-                pr_x = yl_x; pr_y = row_w - 3; pr_align = (ax_col > 70) ? 2 : 0; pr_colour = LABEL;
+                pr_x = yl_x; pr_y = row_w - 3; pr_align = (ax_col > 70) ? 2 : 0; pr_colour = LABEL; pr_box = 1;
             end
             MARK_LABEL_START: begin             // "x,y" beside a crossing
                 pr_value = mk_data[63:32]; pr_value2 = mk_data[31:0]; pr_two = 1;
@@ -429,7 +431,7 @@ module Graph2D_Renderer (
             CURVE_READ:    next_state = CURVE_WAIT;
             CURVE_WAIT:    next_state = CURVE_DRAW;
             CURVE_DRAW:    next_state = hold ? CURVE_DRAW : CURVE_NEXT;
-            CURVE_NEXT:    next_state = (cc == 95) ? CURVE_PICK : CURVE_READ;
+            CURVE_NEXT:    next_state = (cc == 95 && pass == 2) ? CURVE_PICK : CURVE_READ;
             TAN_LEFT:      next_state = tan_show ? TAN_RIGHT : MARK_DOT;
             TAN_RIGHT:     next_state = hold ? TAN_RIGHT : MARK_DOT;
             MARK_DOT: begin
@@ -495,9 +497,9 @@ module Graph2D_Renderer (
                 end
             end
 
-            XGRID: begin                        // next tick once this one is drawn
+            XGRID: begin                        // next line once this one is drawn
                 if (t <= x_max && !hold)
-                    t <= t + step;
+                    t <= t + (step >>> 1);
             end
 
             YFLOOR_WAIT: begin
@@ -509,12 +511,12 @@ module Graph2D_Renderer (
 
             YGRID: begin
                 if (t <= y_max && !hold)
-                    t <= t + step;
+                    t <= t + (step >>> 1);
             end
 
             AXIS_X: begin                       // get ready for the x labels
                 t <= xt0;
-                label_min <= -100;
+                label_min <= 1;                 // a number cut off by the left edge is left out
             end
 
             XTICK: begin
@@ -545,10 +547,17 @@ module Graph2D_Renderer (
             end
 
             CURVE_NEXT: begin
-                if (cc == 95)
-                    cv_slot <= cv_slot + 1;
-                else
+                if (cc != 95)
                     cc <= cc + 1;
+                else if (pass == 2) begin
+                    pass <= 0;
+                    cv_slot <= cv_slot + 1;
+                end
+                else begin                      // same curve again, one pixel over
+                    pass <= pass + 1;
+                    cc <= 0;
+                    prev_ok <= 0;
+                end
             end
 
             TAN_LEFT: begin

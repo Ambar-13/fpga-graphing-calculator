@@ -8,7 +8,7 @@ graphs. Type a formula, press Enter, and the graph appears: 2D curves, 3D shapes
 1. Open `FDP2026.xpr` in Vivado. Every source and data file is already in the project; the top
    is `My_Top_Module`.
 2. Generate Bitstream and program the board.
-3. With the board off: typing OLED on JB, graph OLED on JC, keyboard in the USB port.
+3. With the board off: typing OLED on JA, graph OLED on JC, keyboard in the USB port.
 
 ## Using it
 
@@ -65,7 +65,7 @@ Keyboard_Input -> Equation_Editor -> Parser -> Calc_Engine (step memory, Evaluat
                        |              Graph2D_Mode, Graph3D, Data_Mode
                        |                          |
                        |             Draw_Unit -> Picture_Memory
-                 OLED on JB                 OLED on JC
+                 OLED on JA                 OLED on JC
 ```
 
 Only the mode on screen uses the engine and the drawing unit; the top switches modes only when

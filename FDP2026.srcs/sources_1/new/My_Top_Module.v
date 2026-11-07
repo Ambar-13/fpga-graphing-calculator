@@ -8,7 +8,7 @@
 //  STUDENT D NAME:
 //////////////////////////////////////////////////////////////////////////////////
 
-// The whole calculator on one board: USB keyboard, typing OLED on JB, graph OLED on JC.
+// The whole calculator on one board: USB keyboard, typing OLED on JA, graph OLED on JC.
 // Both screens are always on. A good formula hands the keys to the graph, Esc swaps them, and
 // typing takes them back to the formula.
 // Typing: F1-F3 pick a 2D curve, F4-F7 a 3D shape, Enter draws, F8 and the buttons use the toolbar.
@@ -30,7 +30,7 @@ module My_Top_Module (
     output reg [6:0] seg = 7'b1111111,
     output dp,
     output reg [3:0] an = 4'b1111,
-    output [7:0] JB,
+    output [7:0] JA,
     output [7:0] JC,
     input PS2Clk,
     input PS2Data
@@ -348,8 +348,8 @@ module My_Top_Module (
     Oled_Display oled_typing (.clk(clk6p25m), .reset(por != 8'hFF),
         .frame_begin(), .sending_pixels(), .sample_pixel(),
         .pixel_index(), .pixel_data(k_colour),
-        .cs(JB[0]), .sdin(JB[1]), .sclk(JB[3]), .d_cn(JB[4]), .resn(JB[5]), .vccen(JB[6]), .pmoden(JB[7]));
-    assign JB[2] = 1'b0;
+        .cs(JA[0]), .sdin(JA[1]), .sclk(JA[3]), .d_cn(JA[4]), .resn(JA[5]), .vccen(JA[6]), .pmoden(JA[7]));
+    assign JA[2] = 1'b0;
 
     // LEDs and 7-segment
     reg [22:0] bhold = 0;                   // keeps LED 0 on a moment after a 3D build
