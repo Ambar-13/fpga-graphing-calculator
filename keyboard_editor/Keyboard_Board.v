@@ -1,7 +1,7 @@
 `timescale 1ns/1ps
 `include "Editor_Defs.vh"
 // Keyboard, equation editor and its screen. A formula that passes the parser goes straight into the
-// engine's step memory. While the keys are on the graph the arrows, + - Enter and Backspace belong to it,
+// engine's step memory. While the keys are on the graph the arrows, + - and Enter belong to it,
 // and the status line says so.
 module Keyboard_Board(input clk,input graph_view,input mouse_on,
  input btnC,btnU,btnD,btnL,btnR,input PS2Clk,PS2Data,
@@ -68,7 +68,7 @@ module Keyboard_Board(input clk,input graph_view,input mouse_on,
  reg overflow=0;
  wire editor_ready,display_busy,changed;
  wire graph_key=key_code==`LEFT || key_code==`RIGHT || key_code==`UP || key_code==`DOWN || key_code=="+" ||
-   key_code=="=" || key_code=="-" || key_code==`ENTER || key_code==`BACK || key_code==`DELETE;
+   key_code=="=" || key_code=="-" || key_code==`ENTER;
  assign key_eaten=key_code==`ESC || (graph_view && graph_key);
  wire push=(key_valid && key_code!=8'hC0 && !key_eaten) || press[4];
  wire pop=count!=0 && editor_ready && !changed && !toolbar_changed;

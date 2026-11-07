@@ -2,7 +2,7 @@
 
 A graphing calculator on one Basys 3 with two OLEDs, one for typing and one for graphs. A USB keyboard
 types the formulas and a USB mouse works the graph, one at a time in the same port. Type a formula,
-press Enter, and the graph appears: 2D curves, 3D shapes, or data points you place yourself.
+press Enter, and the graph appears: 2D curves or 3D shapes.
 
 ## Build it
 
@@ -31,30 +31,28 @@ Typing:
 
 With the keys on the graph, keys or board buttons:
 
-| Key | 2D | 3D | Data |
-|---|---|---|---|
-| Arrows | move (with trace on: move the trace) | turn | move the cross |
-| `+` `-` | zoom | zoom | |
-| Enter | pick the traced curve | reset view | add a point (up to 32) |
-| Backspace | | | remove the point under the cross |
+| Key | 2D | 3D |
+|---|---|---|
+| Arrows | move (with trace on: move the trace) | turn |
+| `+` `-` | zoom | zoom |
+| Enter | pick the traced curve | reset view |
 
 Mouse: swap it for the keyboard in the USB port and put `sw[10]` up (down again for the keyboard).
 The typing screen says `Mouse mode`, and your formulas stay.
 
-| Mouse | 2D | 3D | Data |
-|---|---|---|---|
-| Move | moves the trace when it is on | | moves the pointer |
-| Left drag | moves the graph | turns | |
-| Right drag | | moves along the floor | |
-| Wheel | zoom | zoom | |
-| Left click | picks a curve | | adds a point |
-| Right click | | | removes the point under it |
+| Mouse | 2D | 3D |
+|---|---|---|
+| Move | moves the trace when it is on | |
+| Left drag | moves the graph | turns |
+| Right drag | | moves along the floor |
+| Wheel | zoom | zoom |
+| Left click | picks a curve | |
 
 Switches:
 
 | Switch | Does |
 |---|---|
-| `sw[15]` / `sw[14]` / neither | data mode / 3D / 2D |
+| `sw[14]` | 3D, down for 2D |
 | `sw[11]` | menu preview of the current mode |
 | `sw[10]` | up = mouse in the USB port, down = keyboard |
 | `sw[13]` | degrees instead of radians |
@@ -68,7 +66,7 @@ Switches:
 | `sw[6]` | 2D clear tools |
 
 LEDs while on the graph: `[15:14]` mode, `[10]` the last formula has an error, `[9:7]` f1-f3 in use,
-`[5:2]` 2D tools on, `[1]` drawing, `[0]` 3D building. The 7-segment shows `Ed`, `2d`, `3d` or `dA`.
+`[5:2]` 2D tools on, `[1]` drawing, `[0]` 3D building. The 7-segment shows `Ed`, `2d` or `3d`.
 
 ## How it fits together
 
@@ -76,7 +74,7 @@ LEDs while on the graph: `[15:14]` mode, `[10]` the last formula has an error, `
 Keyboard_Input -> Equation_Editor -> Parser -> Calc_Engine (step memory, Evaluator, Divider, Cordic_Unit)
                        |                          ^           ^
                 Equation_Display                  |           | aux: divide / CORDIC
-                       |              Graph2D_Mode, Graph3D, Data_Mode
+                       |              Graph2D_Mode, Graph3D
                        |                          |
                        |             Draw_Unit -> Picture_Memory
                  OLED on JA                 OLED on JC
@@ -93,7 +91,6 @@ the old one is idle.
 | `keyboard_editor/` | keyboard, equation editor and its screen |
 | `parser/` | typed tokens to the engine's step list |
 | `graph2d/` | 2D mode: sampling, roots, crossings, trace, tangent, drawing |
-| `data_mode/` | data points |
 | `mouse_cursor/` | the mouse, on top of the course's optional driver |
 | `FDP2026.srcs/` | the top (`My_Top_Module.v`), the course's OLED driver, the pin file |
 | `calc/model/` | Python that makes the `.mem` files: `python3 calc/model/make_mem.py` |

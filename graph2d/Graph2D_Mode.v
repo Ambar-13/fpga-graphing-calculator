@@ -59,7 +59,7 @@ module Graph2D_Mode (
     input [4:0] info_index,
     output [4:0] info_count,
     output [67:0] info_data,           // {type, slot, x, y}
-    // shared view (data mode)
+    // the view, for anything else that wants it
     input set_view,
     input signed [31:0] set_cx,
     input signed [31:0] set_cy,

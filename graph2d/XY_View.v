@@ -1,6 +1,6 @@
 `timescale 1ns / 1ps
 
-// Which part of the graph is on screen (shared with data mode)
+// Which part of the graph is on screen
 // cx, cy = value at the centre, one pixel = 2^pw_shift. Zoom doubles or halves.
 
 module XY_View (

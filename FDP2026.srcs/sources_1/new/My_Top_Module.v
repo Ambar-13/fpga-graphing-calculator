@@ -13,17 +13,15 @@
 // typing takes them back to the formula.
 // Typing: F1-F3 pick a 2D curve, F4-F7 a 3D shape, Enter draws, F8 and the buttons use the toolbar.
 // Graph, keys or buttons: arrows move, + and - zoom, Enter selects.
-//   sw[15] data mode, else sw[14] 3D mode, else 2D mode.   sw[11] the menu preview of that mode.
+//   sw[14] 3D mode, else 2D mode.   sw[11] the menu preview of that mode.
 //   sw[13] degrees.
 //   2D: sw[12] up/down zoom; flip sw[0] trace, sw[1] roots, sw[2] intersect, sw[3] tangent,
 //       sw[5] reset view, sw[6] clear tools.
 //   3D: Enter reset view; flip sw[0] spin, sw[2] intersections, sw[5] range box;
 //       sw[3] arrows pan instead, sw[4] up/down zoom instead.
-//   Data: arrows move the cross, Enter adds a point, Backspace removes the one under the cross.
 //   sw[10] up = mouse in the USB port, down = keyboard. Flip it after swapping them; the typing stays.
 //   Mouse: 2D moves the trace, click picks a curve, drag moves the graph, wheel zooms.
 //          3D drag turns, right drag moves along the floor, wheel zooms.
-//          Data left click adds a point, right click removes one.
 // Most of it runs at 50 MHz (clk / 2); the mouse at 100 MHz.
 
 module My_Top_Module (
@@ -63,13 +61,13 @@ module My_Top_Module (
     wire [15:0] flip = s2 ^ s3;
 
     // mode
-    localparam M_2D = 0, M_3D = 1, M_DATA = 2;
+    localparam M_2D = 0, M_3D = 1;
     reg [1:0] want_mode = M_2D;
     reg [1:0] mode = M_2D;
-    wire g2_busy, g3_busy, dm_busy;
+    wire g2_busy, g3_busy;
     // a mode lets go of the engine and the drawing unit only when it is idle
     always @ (posedge sclk)
-        if (want_mode != mode && !(mode == M_2D && g2_busy) && !(mode == M_3D && g3_busy) && !(mode == M_DATA && dm_busy))
+        if (want_mode != mode && !(mode == M_2D && g2_busy) && !(mode == M_3D && g3_busy))
             mode <= want_mode;
     wire is2 = (mode == M_2D), is3 = (mode == M_3D);
     wire pre = s2[11];
@@ -92,7 +90,7 @@ module My_Top_Module (
     Keyboard_Board keys (.clk(sclk), .graph_view(show_graph), .mouse_on(mouse_on),
         .btnC(btnC && typing), .btnU(btnU && typing), .btnD(btnD && typing), .btnL(btnL && typing),
         .btnR(btnR && typing), .PS2Clk(PS2Clk), .PS2Data(PS2Data),
-        .frame_begin(frame_begin), .pixel_index(pix), .colour(k_colour),
+        .frame_begin(frame_begin), .pixel_index(13'd6143 - pix), .colour(k_colour),   // JA's OLED sits upside down
         .key_valid(k_valid), .key_code(k_code), .key_eaten(k_eaten), .arrows(k_arrows),
         .pw_we(pw_we), .pw_addr(pw_addr), .pw_data(pw_data), .parse_done(p_done), .done_slot(done_slot),
         .parse_bad(p_bad), .parse_blank(p_blank), .led(k_led));
@@ -102,7 +100,7 @@ module My_Top_Module (
         else if (k_valid && !k_eaten) show_graph <= 0;
         else if (p_done && !p_bad) show_graph <= 1;
         else if (flip[10]) show_graph <= s2[10];
-        else if (flip[15:14] != 0 || flip[11] || flip[6:0] != 0) show_graph <= 1;
+        else if (flip[14] || flip[11] || flip[6:0] != 0) show_graph <= 1;
 
     // mouse
     wire [7:0] m_px;
@@ -146,7 +144,7 @@ module My_Top_Module (
 
     // the switches pick the mode, and a new formula shows its own graph
     always @ (posedge sclk)
-        if (flip[15] || flip[14]) want_mode <= s2[15] ? M_DATA : s2[14] ? M_3D : M_2D;
+        if (flip[14]) want_mode <= s2[14] ? M_3D : M_2D;
         else if (p_done && !p_bad) want_mode <= (done_slot < 3) ? M_2D : M_3D;
 
     // keys on the graph, joined with the buttons. A held arrow steps about 8 times a second.
@@ -162,7 +160,6 @@ module My_Top_Module (
     wire select = (show_graph && press[4]) || (on_key && k_code == 8'h0D);
     wire zoom_in = on_key && (k_code == "+" || k_code == "=");
     wire zoom_out = on_key && k_code == "-";
-    wire remove = on_key && (k_code == 8'h08 || k_code == 8'h09);
 
     // engine
     wire ev_start, ev_valid, ev_eq, ev_done, rf_we, aux_start, aux_v0, aux_v1, aux_v2, aux_done, ebusy;
@@ -194,11 +191,6 @@ module My_Top_Module (
     assign rf_we    = is3 && g3_rf_we;
     assign rf_addr  = g3_rf_addr;
     assign rf_wdata = g3_rf_wdata;
-    wire dm_go;
-    wire [2:0] dm_cmd;
-    wire signed [11:0] dm_x0, dm_y0, dm_x1, dm_y1;
-    wire [7:0] dm_col;
-    wire isd = (mode == M_DATA);
     assign aux_start = is3 ? g3_aux_start : d_div_go;
     assign aux_op    = is3 ? g3_aux_op : 3'd0;
     assign aux_a     = is3 ? g3_aux_a : d_div_a;
@@ -338,12 +330,12 @@ module My_Top_Module (
     wire pflip;
     wire [9:0] faddr_d;
     wire [7:0] fdata_d, fdata_u;
-    Draw_Unit du (.clk(sclk), .go(is3 ? d3_go : isd ? dm_go : q2_go), .cmd(is3 ? d3_cmd : isd ? dm_cmd : q2_cmd), .busy(d_busy),
-        .x0(is3 ? d3_x0 : isd ? dm_x0 : q2_x0), .y0(is3 ? d3_y0 : isd ? dm_y0 : q2_y0),
-        .x1(is3 ? d3_x1 : isd ? dm_x1 : q2_x1), .y1(is3 ? d3_y1 : isd ? dm_y1 : q2_y1),
+    Draw_Unit du (.clk(sclk), .go(is3 ? d3_go : q2_go), .cmd(is3 ? d3_cmd : q2_cmd), .busy(d_busy),
+        .x0(is3 ? d3_x0 : q2_x0), .y0(is3 ? d3_y0 : q2_y0),
+        .x1(is3 ? d3_x1 : q2_x1), .y1(is3 ? d3_y1 : q2_y1),
         .x2(d3_x2), .y2(d3_y2), .d0(d3_d0), .d1(d3_d1), .d2(d3_d2),
         .k0(d3_k0), .k1(d3_k1), .k2(d3_k2), .klim(d3_klim),
-        .col(is3 ? d3_col : isd ? dm_col : q2_col), .ch(is3 ? d3_ch : q2_ch),
+        .col(is3 ? d3_col : q2_col), .ch(is3 ? d3_ch : q2_ch),
         .use_depth(is3 && d3_depth), .use_clip(is3 && d3_clip),
         .we(we), .wa(wa), .wd(wd), .flip(pflip), .font_addr(faddr_d), .font_data(fdata_d),
         .div_go(d_div_go), .div_a(d_div_a), .div_b(d_div_b), .div_done(aux_done), .div_q(aux_r0), .div_ok(aux_v0));
@@ -353,39 +345,10 @@ module My_Top_Module (
     wire [7:0] picture;
     Picture_Memory pm (.clk(sclk), .we(we), .waddr(wa), .wdata(wd), .flip(pflip), .raddr(pix), .rdata(picture));
 
-    // data mode: the mouse, or the arrows move a cross, Enter adds a point there, Backspace takes one away
-    reg [6:0] px = 48;
-    reg [5:0] py = 32;
-    reg [5:0] removing = 0;                 // long enough for Data_Mode to look at every point
-    always @ (posedge sclk) begin
-        if (isd && step[0]) px <= (px > 93) ? 7'd95 : px + 2;
-        if (isd && step[1]) px <= (px < 2) ? 7'd0 : px - 2;
-        if (isd && step[2]) py <= (py > 61) ? 6'd63 : py + 2;
-        if (isd && step[3]) py <= (py < 2) ? 6'd0 : py - 2;
-        if (isd && remove) removing <= 6'd63;
-        else if (removing != 0) removing <= removing - 1;
-    end
-    wire add_point = isd && select;
-    // the debounced buttons, brought over to 50 MHz; a change is a click or a let-go
-    reg [2:0] bl = 0, br = 0;
-    always @ (posedge sclk) begin
-        bl <= {bl[1:0], m_l};
-        br <= {br[1:0], m_r};
-    end
-    wire m_btn_change = (bl[2] != bl[1]) || (br[2] != br[1]);
-    Data_Mode dm (.clk(sclk), .active(isd), .pointer_x(mouse_on ? mx : {1'b0, px}), .pointer_y(mouse_on ? my : py),
-        .left_mouse_btn(mouse_on ? bl[1] : add_point), .right_mouse_btn(mouse_on ? br[1] : removing != 0),
-        .mouse_btn_event(mouse_on ? m_btn_change : add_point),
-        .busy(dm_busy), .d_go(dm_go), .d_cmd(dm_cmd), .d_x0(dm_x0), .d_y0(dm_y0), .d_x1(dm_x1), .d_y1(dm_y1),
-        .d_col(dm_col), .d_busy(d_busy));
-
     // OLED
     reg [15:0] palette [0:255];
     initial $readmemh("palette.mem", palette);
-    wire [7:0] cross_x = {1'b0, x} + 8'd2 - {1'b0, px};
-    wire [7:0] cross_y = {2'b0, y} + 8'd2 - {2'b0, py};
-    wire on_cross = isd && !mouse_on && ((x == px && cross_y < 5) || (y == py && cross_x < 5));
-    wire [7:0] graph_px = (mouse_on && cur_on[0]) ? cur_col : on_cross ? 8'h00 : picture;
+    wire [7:0] graph_px = (mouse_on && cur_on[0]) ? cur_col : picture;
 
     reg [2:0] cdiv = 0;
     reg clk6p25m = 0;
@@ -416,13 +379,13 @@ module My_Top_Module (
     always @ (posedge sclk) if (p_done) last_bad <= p_bad;
     assign led = typing ? k_led : {mode, 3'd0, last_bad, f_used, 1'b0, g2_tools, d_busy, building || bhold != 0};
 
-    // "2d", "3d" or "dA" for the mode, "Ed" while typing
+    // "2d" or "3d" for the mode, "Ed" while typing
     reg [17:0] refresh = 0;
     always @ (posedge sclk) begin
         refresh <= refresh + 1;
         case (refresh[17:16])
-            2'd0: begin an <= 4'b1110; seg <= (show_graph && mode == M_DATA) ? 7'b0001000 : 7'b0100001; end
-            2'd1: begin an <= 4'b1101; seg <= typing ? 7'b0000110 : (mode == M_DATA) ? 7'b0100001 : (mode == M_3D) ? 7'b0110000 : 7'b0100100; end
+            2'd0: begin an <= 4'b1110; seg <= 7'b0100001; end
+            2'd1: begin an <= 4'b1101; seg <= typing ? 7'b0000110 : (mode == M_3D) ? 7'b0110000 : 7'b0100100; end
             default: begin an <= 4'b1111; seg <= 7'b1111111; end
         endcase
     end
