@@ -167,7 +167,7 @@ module My_Top_Module (
         .aux_done(aux_done), .busy(ebusy));
 
     // which of f1, f2, f3 have a formula, and a redraw when one changes
-    reg [2:0] f_used = 3'b011;               // the demo formulas
+    reg [2:0] f_used = 0;
     reg f_redraw = 0;
     always @ (posedge sclk) begin
         f_redraw <= 0;

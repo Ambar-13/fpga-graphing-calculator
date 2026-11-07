@@ -52,13 +52,8 @@ def compiled():
     return progs
 
 
-# in the step memory from power-up, so the graph board shows something without the keyboard board
-DEMO = {0: 'sin(x)', 1: '0.3x^2', 3: 'x^2+y^2+z^2=9', 4: 'x+y+z=2'}
-
-
 def write(path):
     progs = compiled()
-    progs.update({slot: st.parse(text) for slot, text in DEMO.items()})
     with open(path, 'w') as f:
         for slot in range(16):
             words = [st.word(s) for s in progs.get(slot, [])]

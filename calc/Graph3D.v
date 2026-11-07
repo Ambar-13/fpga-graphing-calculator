@@ -97,7 +97,7 @@ module Graph3D (
     localparam K_RESET = 8'hA1, K_ROTATE = 8'hA2, K_PLANES = 8'hA3, K_RANGE = 8'hA4;
 
     // view controls
-    reg [7:0] yaw = 96, pitch = 44;      // start at an angle where the planes in the demo are all lit
+    reg [7:0] yaw = 96, pitch = 44;      // start at an angle where planes are well lit
     reg [11:0] scale = 998;
     reg spin = 0, show_int = 1, show_rng = 0;
     assign view_yaw = yaw;
