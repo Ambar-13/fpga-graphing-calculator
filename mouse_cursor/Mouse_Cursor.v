@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// The PS/2 mouse on the graph screen: x is 0-95, y is 0-63. off keeps the driver quiet (the
-// keyboard board has its keyboard on these pins).
+// The PS/2 mouse on the graph screen: x is 0-95, y is 0-63. off keeps the driver quiet while the
+// keyboard is in the USB port. Letting go of off sets the mouse up again.
 // Clicks are debounced; btn_event is high for one clock when any button is pressed or let go.
 // It also says whether a screen pixel is part of the cursor, and its colour. Runs at 100 MHz.
 

@@ -175,6 +175,7 @@ module Keyboard_Input(
             ctrl <= 0;
             numlock <= 0;
             fault <= 0;
+            arrows <= 0;                // an arrow held while the keyboard is pulled out must not stick
         end else begin
             // Timeout applies only to an incomplete received byte.
             if (bit_count != 0)

@@ -3,7 +3,7 @@
 // Keyboard, equation editor and its screen. A formula that passes the parser goes straight into the
 // engine's step memory. While the keys are on the graph the arrows, + - Enter and Backspace belong to it,
 // and the status line says so.
-module Keyboard_Board(input clk,input graph_view,
+module Keyboard_Board(input clk,input graph_view,input mouse_on,
  input btnC,btnU,btnD,btnL,btnR,input PS2Clk,PS2Data,
  input frame_begin,input [12:0] pixel_index,output [15:0] colour,
  output key_valid,output [7:0] key_code,output key_eaten,output [3:0] arrows,
@@ -19,7 +19,8 @@ module Keyboard_Board(input clk,input graph_view,
  wire frame_tick=fs[1] && !fs[2];
  wire keyboard_fault;
  wire [7:0] last_scan;
- Keyboard_Input keyboard(clk,reset,PS2Clk,PS2Data,key_valid,key_code,last_scan,arrows,keyboard_fault);
+ // Mouse data shares these wires, so the keyboard side stops listening. The saved formulas are not touched.
+ Keyboard_Input keyboard(clk,reset || mouse_on,PS2Clk,PS2Data,key_valid,key_code,last_scan,arrows,keyboard_fault);
  // Synchronize buttons, then require 20 consecutive 1 ms samples before changing state.
  (* ASYNC_REG="TRUE" *) reg [4:0] b1=0,b2=0;
  reg [4:0] stable=0,press=0;
@@ -98,10 +99,10 @@ module Keyboard_Board(input clk,input graph_view,
   .t_slot(),.t_idx(export_index),.t_tok(export_token),.t_len(export_length),
   .pw_we(pw_we),.pw_addr(pw_addr),.pw_data(pw_data),.done(parse_done),.done_slot(done_slot),
   .bad(parse_bad),.blank(parse_blank),.bad_pos());
- reg view_d=0;
- always @(posedge clk) view_d<=graph_view;
- Equation_Display screen(.clk(clk),.reset(reset),.refresh(changed || toolbar_changed || graph_view!=view_d),.frame_tick(frame_tick),
-  .length(length),.cursor(cursor),.slot(slot),.status(graph_view && status<2 ? 4'd7 : status),.page(page),.choice(choice),
+ reg view_d=0,mouse_d=0;
+ always @(posedge clk) begin view_d<=graph_view;mouse_d<=mouse_on;end
+ Equation_Display screen(.clk(clk),.reset(reset),.refresh(changed || toolbar_changed || graph_view!=view_d || mouse_on!=mouse_d),.frame_tick(frame_tick),
+  .length(length),.cursor(cursor),.slot(slot),.status(mouse_on ? 4'd8 : graph_view && status<2 ? 4'd7 : status),.page(page),.choice(choice),
   .read_index(read_index),.read_token(read_token),.pixel_index(pixel_index),.pixel_colour(colour),.busy(display_busy));
  assign led={overflow,keyboard_fault,display_busy,accepted,1'b0,slot,last_scan};
 endmodule

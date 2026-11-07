@@ -1,7 +1,8 @@
 # EE2026 Final Project: graphing calculator
 
-A graphing calculator on one Basys 3 with a USB keyboard and two OLEDs, one for typing and one for
-graphs. Type a formula, press Enter, and the graph appears: 2D curves, 3D shapes, or data points you place yourself.
+A graphing calculator on one Basys 3 with two OLEDs, one for typing and one for graphs. A USB keyboard
+types the formulas and a USB mouse works the graph, one at a time in the same port. Type a formula,
+press Enter, and the graph appears: 2D curves, 3D shapes, or data points you place yourself.
 
 ## Build it
 
@@ -37,12 +38,25 @@ With the keys on the graph, keys or board buttons:
 | Enter | pick the traced curve | reset view | add a point (up to 32) |
 | Backspace | | | remove the point under the cross |
 
+Mouse: swap it for the keyboard in the USB port and put `sw[10]` up (down again for the keyboard).
+The typing screen says `Mouse mode`, and your formulas stay.
+
+| Mouse | 2D | 3D | Data |
+|---|---|---|---|
+| Move | moves the trace when it is on | | moves the pointer |
+| Left drag | moves the graph | turns | |
+| Right drag | | moves along the floor | |
+| Wheel | zoom | zoom | |
+| Left click | picks a curve | | adds a point |
+| Right click | | | removes the point under it |
+
 Switches:
 
 | Switch | Does |
 |---|---|
 | `sw[15]` / `sw[14]` / neither | data mode / 3D / 2D |
 | `sw[11]` | menu preview of the current mode |
+| `sw[10]` | up = mouse in the USB port, down = keyboard |
 | `sw[13]` | degrees instead of radians |
 | `sw[12]` | 2D: up and down zoom |
 | `sw[0]` | 2D trace, 3D spin |
@@ -80,6 +94,7 @@ the old one is idle.
 | `parser/` | typed tokens to the engine's step list |
 | `graph2d/` | 2D mode: sampling, roots, crossings, trace, tangent, drawing |
 | `data_mode/` | data points |
+| `mouse_cursor/` | the mouse, on top of the course's optional driver |
 | `FDP2026.srcs/` | the top (`My_Top_Module.v`), the course's OLED driver, the pin file |
 | `calc/model/` | Python that makes the `.mem` files: `python3 calc/model/make_mem.py` |
 

@@ -20,7 +20,11 @@
 //   3D: Enter reset view; flip sw[0] spin, sw[2] intersections, sw[5] range box;
 //       sw[3] arrows pan instead, sw[4] up/down zoom instead.
 //   Data: arrows move the cross, Enter adds a point, Backspace removes the one under the cross.
-// Most of it runs at 50 MHz (clk / 2).
+//   sw[10] up = mouse in the USB port, down = keyboard. Flip it after swapping them; the typing stays.
+//   Mouse: 2D moves the trace, click picks a curve, drag moves the graph, wheel zooms.
+//          3D drag turns, right drag moves along the floor, wheel zooms.
+//          Data left click adds a point, right click removes one.
+// Most of it runs at 50 MHz (clk / 2); the mouse at 100 MHz.
 
 module My_Top_Module (
     input clk,
@@ -32,8 +36,8 @@ module My_Top_Module (
     output reg [3:0] an = 4'b1111,
     output [7:0] JA,
     output [7:0] JC,
-    input PS2Clk,
-    input PS2Data
+    inout PS2Clk,
+    inout PS2Data
 );
 
     reg sclk = 0;
@@ -70,6 +74,8 @@ module My_Top_Module (
     wire is2 = (mode == M_2D), is3 = (mode == M_3D);
     wire pre = s2[11];
 
+    wire mouse_on = s2[10];                  // what is in the USB port
+
     // both screens stay on; show_graph says which one the keys work on
     reg show_graph = 0;
     wire [12:0] pix;
@@ -83,7 +89,7 @@ module My_Top_Module (
     wire [9:0] pw_addr;
     wire [39:0] pw_data;
     wire typing = !show_graph;
-    Keyboard_Board keys (.clk(sclk), .graph_view(show_graph),
+    Keyboard_Board keys (.clk(sclk), .graph_view(show_graph), .mouse_on(mouse_on),
         .btnC(btnC && typing), .btnU(btnU && typing), .btnD(btnD && typing), .btnL(btnL && typing),
         .btnR(btnR && typing), .PS2Clk(PS2Clk), .PS2Data(PS2Data),
         .frame_begin(frame_begin), .pixel_index(pix), .colour(k_colour),
@@ -95,7 +101,48 @@ module My_Top_Module (
         if (k_valid && k_code == 8'hC1) show_graph <= !show_graph;              // Esc
         else if (k_valid && !k_eaten) show_graph <= 0;
         else if (p_done && !p_bad) show_graph <= 1;
+        else if (flip[10]) show_graph <= s2[10];
         else if (flip[15:14] != 0 || flip[11] || flip[6:0] != 0) show_graph <= 1;
+
+    // mouse
+    wire [7:0] m_px;
+    wire [5:0] m_py;
+    wire [3:0] m_pz;
+    wire m_l, m_m, m_r, m_btn_ev, m_ev;
+    wire [7:0] cur_on, cur_col;
+    Mouse_Cursor mouse (.clk(clk), .off(!mouse_on), .ps2_clk(PS2Clk), .ps2_data(PS2Data),
+        .pointer_x(m_px), .pointer_y(m_py), .pointer_z(m_pz),
+        .left_mouse_btn(m_l), .middle_mouse_btn(m_m), .right_mouse_btn(m_r),
+        .btn_event(m_btn_ev), .mouse_event(m_ev),
+        .screen_x({1'b0, x}), .screen_y(y),
+        .is_part_of_cursor(cur_on), .cursor_color(cur_col));
+
+    // each mouse report flips a bit; the 50 MHz side sees the flip and reads the (now steady) position
+    reg ev_t = 0;
+    reg [3:0] wz = 0;
+    always @ (posedge clk) if (m_ev) begin ev_t <= ~ev_t; wz <= m_pz; end
+    reg [2:0] evs = 0;
+    reg [7:0] mx = 0;
+    reg [5:0] my = 0;
+    reg ml = 0, mr = 0;
+    reg m_new = 0, m_click = 0;
+    reg signed [8:0] mdx = 0, mdy = 0;
+    reg signed [3:0] mwh = 0;
+    always @ (posedge sclk) begin
+        evs <= {evs[1:0], ev_t};
+        m_new <= 0;
+        m_click <= 0;
+        if (!mouse_on) begin ml <= 0; mr <= 0; end
+        else if (evs[2] != evs[1]) begin
+            mx <= m_px; my <= m_py;
+            mdx <= $signed({1'b0, m_px}) - $signed({1'b0, mx});
+            mdy <= $signed({3'b0, m_py}) - $signed({3'b0, my});
+            mwh <= wz;
+            ml <= m_l; mr <= m_r;
+            m_click <= m_l && !ml;
+            m_new <= 1;
+        end
+    end
 
     // the switches pick the mode, and a new formula shows its own graph
     always @ (posedge sclk)
@@ -201,8 +248,8 @@ module My_Top_Module (
         .key_code(k2_code), .key_valid(k2_valid),
         .btn_up(is2 && (step[3] || zoom_in)), .btn_down(is2 && (step[2] || zoom_out)), .btn_left(is2 && step[1]),
         .btn_right(is2 && step[0]), .btn_select(is2 && select), .btn_zoom(s2[12] || zoom_in || zoom_out),
-        .mouse_x(8'd0), .mouse_y(6'd0), .mouse_left(1'b0), .mouse_click(1'b0),
-        .wheel_up(1'b0), .wheel_down(1'b0),
+        .mouse_x(mx + 8'd96), .mouse_y(my), .mouse_left(ml), .mouse_click(is2 && m_click),
+        .wheel_up(is2 && m_new && mwh < 0), .wheel_down(is2 && m_new && mwh > 0),
         .eval_start(g2_ev_start), .eval_slot(g2_ev_slot), .eval_x(g2_ev_x), .eval_y(g2_ev_y),
         .eval_value(ev_value), .eval_valid(ev_valid), .eval_done(is2 && ev_done),
         .draw_start(g2_draw_go), .draw_cmd(g2_cmd), .draw_x0(g2_x0), .draw_y0(g2_y0),
@@ -252,6 +299,9 @@ module My_Top_Module (
             m3_valid <= 1; m3_right <= 0; m3_dx <= 0; m3_dy <= 0;
             m3_wh <= (step[3] || zoom_in) ? 4'sd1 : -4'sd1;
         end
+        else if (m_new) begin                                                   // the mouse
+            m3_valid <= 1; m3_right <= mr; m3_dx <= mdx; m3_dy <= mdy; m3_wh <= -mwh;
+        end
     end
 
     wire [2:0] d3_cmd;
@@ -265,7 +315,7 @@ module My_Top_Module (
         .slot_ready(p_done), .ready_slot(done_slot),
         .btn_l(held[1] && turn && is3), .btn_r(held[0] && turn && is3), .btn_u(held[3] && turn && is3),
         .btn_d(held[2] && turn && is3),
-        .m_valid(is3 && m3_valid), .m_dx(m3_dx), .m_dy(m3_dy), .m_left(1'b0), .m_right(m3_right),
+        .m_valid(is3 && m3_valid), .m_dx(m3_dx), .m_dy(m3_dy), .m_left(ml), .m_right(m3_right),
         .m_wheel(m3_wh),
         .key_valid(is3 && k3_valid), .key_code(k3_code),
         .ev_start(g3_ev_start), .ev_slot(g3_ev_slot), .ev_x(g3_ev_x), .ev_y(g3_ev_y), .ev_z(g3_ev_z),
@@ -303,7 +353,7 @@ module My_Top_Module (
     wire [7:0] picture;
     Picture_Memory pm (.clk(sclk), .we(we), .waddr(wa), .wdata(wd), .flip(pflip), .raddr(pix), .rdata(picture));
 
-    // data mode: the arrows move a cross, Enter adds a point there, Backspace takes one away
+    // data mode: the mouse, or the arrows move a cross, Enter adds a point there, Backspace takes one away
     reg [6:0] px = 48;
     reg [5:0] py = 32;
     reg [5:0] removing = 0;                 // long enough for Data_Mode to look at every point
@@ -316,8 +366,16 @@ module My_Top_Module (
         else if (removing != 0) removing <= removing - 1;
     end
     wire add_point = isd && select;
-    Data_Mode dm (.clk(sclk), .active(isd), .pointer_x({1'b0, px}), .pointer_y(py),
-        .left_mouse_btn(add_point), .right_mouse_btn(removing != 0), .mouse_btn_event(add_point),
+    // the debounced buttons, brought over to 50 MHz; a change is a click or a let-go
+    reg [2:0] bl = 0, br = 0;
+    always @ (posedge sclk) begin
+        bl <= {bl[1:0], m_l};
+        br <= {br[1:0], m_r};
+    end
+    wire m_btn_change = (bl[2] != bl[1]) || (br[2] != br[1]);
+    Data_Mode dm (.clk(sclk), .active(isd), .pointer_x(mouse_on ? mx : {1'b0, px}), .pointer_y(mouse_on ? my : py),
+        .left_mouse_btn(mouse_on ? bl[1] : add_point), .right_mouse_btn(mouse_on ? br[1] : removing != 0),
+        .mouse_btn_event(mouse_on ? m_btn_change : add_point),
         .busy(dm_busy), .d_go(dm_go), .d_cmd(dm_cmd), .d_x0(dm_x0), .d_y0(dm_y0), .d_x1(dm_x1), .d_y1(dm_y1),
         .d_col(dm_col), .d_busy(d_busy));
 
@@ -326,8 +384,8 @@ module My_Top_Module (
     initial $readmemh("palette.mem", palette);
     wire [7:0] cross_x = {1'b0, x} + 8'd2 - {1'b0, px};
     wire [7:0] cross_y = {2'b0, y} + 8'd2 - {2'b0, py};
-    wire on_cross = isd && ((x == px && cross_y < 5) || (y == py && cross_x < 5));
-    wire [7:0] graph_px = on_cross ? 8'h00 : picture;
+    wire on_cross = isd && !mouse_on && ((x == px && cross_y < 5) || (y == py && cross_x < 5));
+    wire [7:0] graph_px = (mouse_on && cur_on[0]) ? cur_col : on_cross ? 8'h00 : picture;
 
     reg [2:0] cdiv = 0;
     reg clk6p25m = 0;

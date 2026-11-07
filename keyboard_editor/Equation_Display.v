@@ -217,6 +217,7 @@ module Equation_Display(input clk,reset,input refresh,input frame_tick,
          3,4:draw_text(2,45,128'h676e6f6c206f6f54,8,6,0,TOOLBAR); // Too long
          5:draw_text(2,45,128'h73726579616c20796e616d206f6f54,15,6,0,TOOLBAR); // Too many layers
          7:draw_text(2,45,128'h74696465203d20637345,10,3,0,TOOLBAR); // Esc = edit
+         8:draw_text(2,45,128'h65646f6d206573756f4d,10,3,0,TOOLBAR); // Mouse mode
          default:draw_text(2,45,128'h77617264203d207265746e45,12,3,0,TOOLBAR); // Enter = draw
        endcase
        toolbar_index<=0;
