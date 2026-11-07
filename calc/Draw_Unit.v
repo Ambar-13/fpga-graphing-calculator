@@ -163,10 +163,11 @@ module Draw_Unit (
 
     // line
     reg signed [11:0] lx = 0, ly = 0;
-    reg signed [12:0] ldx = 0, ldy = 0, err = 0;
+    reg signed [12:0] ldx = 0, ldy = 0;
+    reg signed [14:0] err = 0;          // a line far off screen needs the room: 13 bits overflow and it never ends
     reg signed [1:0] lsx = 0, lsy = 0;
     reg signed [55:0] dl = 0, ddl = 0;
-    wire signed [13:0] e2x = {err, 1'b0};
+    wire signed [15:0] e2x = {err, 1'b0};
     wire l_on = (lx >= 0) && (lx < 96) && (ly >= 0) && (ly < 64);
     wire [12:0] laddr = {ly[5:0], 6'd0} + {1'b0, ly[5:0], 5'd0} + lx[6:0];
 

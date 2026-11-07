@@ -117,6 +117,7 @@ module Graph2D_Mode (
 
     // tools
     reg trace_on = 0, roots_on = 0, isect_on = 0, tangent_on = 0;
+    reg trace_for_tangent = 0;         // the tangent turned the trace on, so it goes when the tangent goes
     reg [6:0] trace_col = 48;
     reg [1:0] trace_slot = 0;
     reg [1:0] pick_mode = PICK_NONE;
@@ -399,11 +400,13 @@ module Graph2D_Mode (
                     end
                     KEY_TANGENT: begin
                         tangent_on <= !tangent_on;
+                        if (!tangent_on) trace_for_tangent <= !trace_on;
                         if (!tangent_on && !trace_on) begin    // tangent needs the trace
                             trace_on <= 1;
                             trace_col <= 48;
                             trace_slot <= first_used;
                         end
+                        if (tangent_on && trace_for_tangent) trace_on <= 0;
                         need_full <= 1;
                     end
                     KEY_CLEAR: begin

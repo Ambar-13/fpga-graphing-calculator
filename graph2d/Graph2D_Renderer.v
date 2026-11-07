@@ -131,9 +131,11 @@ module Graph2D_Renderer (
     end
     wire signed [64:0] tan_mult = (state == TAN_LEFT) ? tan_ml : tan_mr;
     wire signed [64:0] tan_rise = tan_mult >>> 16;
-    wire signed [31:0] tan_y = trace_y + tan_rise[31:0];
-    wire tan_far_up = (tan_rise > 1073741824);         // far above the screen
-    wire tan_far_down = (tan_rise < -1073741824);      // far below
+    wire signed [33:0] tan_sum = trace_y + $signed(tan_rise[33:0]);
+    wire signed [31:0] tan_y = tan_sum[31:0];
+    wire tan_wrap = (tan_sum[33:31] != 3'b000) && (tan_sum[33:31] != 3'b111);    // too big for 32 bits
+    wire tan_far_up = (tan_rise > 1073741824) || (tan_wrap && !tan_sum[33]);     // far above the screen
+    wire tan_far_down = (tan_rise < -1073741824) || (tan_wrap && tan_sum[33]);   // far below
 
     // one shared value -> pixel converter, in two steps (each state picks what goes in):
     // first the distance from the centre of the view, then shifted and clamped to a pixel
@@ -225,6 +227,10 @@ module Graph2D_Renderer (
     wire is_cross = (mk_type == 3);
     wire tan_show = tangent_on && trace_valid && slope_valid;
     wire signed [11:0] tan_row = tan_far_up ? -2048 : tan_far_down ? 2047 : row_w;
+    // so steep that an end hit the row limit: the two ends no longer give the real line, and on this
+    // screen it looks straight up and down anyway, so draw that through the trace point if it is in view
+    wire tan_steep = (tan_ra <= -2047) || (tan_ra >= 2047) || (tan_row <= -2047) || (tan_row >= 2047);
+    wire trace_seen = (trace_y >= y_min) && (trace_y <= y_max);
 
     // what to draw in each state
     reg want;                                   // 1 if this state has something to draw
@@ -272,8 +278,10 @@ module Graph2D_Renderer (
                 r_colour = curve_colour;
             end
             TAN_RIGHT: begin
-                want = 1;
-                r_x0 = 0; r_y0 = tan_ra; r_x1 = 95; r_y1 = tan_row; r_colour = ORANGE;
+                want = !tan_steep || trace_seen;
+                r_x0 = tan_steep ? trace_col : 0;  r_y0 = tan_steep ? 0 : tan_ra;
+                r_x1 = tan_steep ? trace_col : 95; r_y1 = tan_steep ? 63 : tan_row;
+                r_colour = ORANGE;
             end
             MARK_DOT: begin                     // 3 x 3 dot
                 want = (mi != mk_count) && col_on && row_on;
