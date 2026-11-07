@@ -1,47 +1,43 @@
 `timescale 1ns / 1ps
 
-// Gets f1, f2, f3 at all 96 columns and stores them
-// Also works out the slope of the traced function.
+// gets f1, f2, f3 at every column
+// also the slope of the traced curve
 
 module Graph2D_Sampler (
     input clk,
     input start,
-    input signed [31:0] cx,          // view (from XY_View)
+    input signed [31:0] cx,
     input [4:0] pw_shift,
-    input [2:0] slot_used,           // which of f1, f2, f3 have a formula
-    input [1:0] trace_slot,          // the function whose slope is needed
-    // evaluator
+    input [2:0] slot_used,           // which curves have formulas
+    input [1:0] trace_slot,
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // sample memory: samples
     output [6:0] waddr,
     output [2:0] we,
     output [32:0] wdata,
-    // sample memory: slopes
     output [6:0] dwaddr,
     output dwe,
     output [32:0] dwdata,
     output done
 );
 
-    // states
     localparam IDLE = 0, ASK = 1, WAIT = 2, STORE = 3, LAST = 4, FINISH = 5;
 
     reg [2:0] state = IDLE;
     reg [2:0] next_state;
 
-    reg [1:0] slot = 0;               // 0 = f1, 1 = f2, 2 = f3
-    reg [6:0] col = 0;                // 0 to 95
-    reg got_valid = 0;                // the evaluator's answer
+    reg [1:0] slot = 0;               // 0 f1, 1 f2, 2 f3
+    reg [6:0] col = 0;
+    reg got_valid = 0;
     reg signed [31:0] got_value = 0;
     reg [32:0] prev1 = 0;             // traced function one column back
-    reg [32:0] prev2 = 0;             // and two columns back
+    reg [32:0] prev2 = 0;
 
-    // x of this column: cx + (col - 48) * pixel
+    // x of this column
     wire signed [31:0] col32 = {25'd0, col};
     assign eval_x = cx + ((col32 - 48) <<< pw_shift);
     assign eval_slot = slot;
@@ -56,7 +52,7 @@ module Graph2D_Sampler (
     assign wdata = sample;
     assign we = (state == STORE) ? (3'b001 << slot) : 3'b000;
 
-    // slope = change in f / change in x
+    // slope = df / dx
     wire is_traced = (slot == trace_slot);
     wire [32:0] newer = (state == LAST) ? prev1 : sample;
     wire [32:0] older = (state == LAST) ? prev2 : (col == 1) ? prev1 : prev2;
@@ -66,10 +62,10 @@ module Graph2D_Sampler (
     wire signed [31:0] older_v = older[31:0];
     (* use_dsp = "yes" *) wire signed [44:0] diff = newer_v - older_v;
 
-    // dividing by the distance: shift left by (15 or 16) - pw_shift
+    // divide by the distance with a shift
     wire [4:0] e = two_pixels ? 15 : 16;
     wire signed [44:0] slope = (pw_shift <= e) ? (diff <<< (e - pw_shift)) : (diff >>> (pw_shift - e));
-    // it fits in 32 bits if the top bits are all 0s or all 1s
+    // fits if top bits all match
     wire fits = (slope[44:31] == 0) || (slope[44:31] == 14'h3FFF);
     wire slope_ok = newer[32] && older[32] && fits;
 
@@ -77,11 +73,10 @@ module Graph2D_Sampler (
     assign dwaddr = (state == LAST) ? 95 : (col == 1) ? 0 : col - 1;
     assign dwe = (state == LAST) || ((state == STORE) && is_traced && (col >= 1));
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:    next_state = start ? ASK : IDLE;
-            ASK:     next_state = slot_used[slot] ? WAIT : STORE;      // empty slot: skip the evaluator
+            ASK:     next_state = slot_used[slot] ? WAIT : STORE;      // empty slot skip the evaluator
             WAIT:    next_state = eval_done ? STORE : WAIT;
             STORE: begin
                 if (col != 95)
@@ -97,7 +92,6 @@ module Graph2D_Sampler (
         endcase
     end
 
-    // state register and the work in each state
     always @ (posedge clk) begin
         state <= next_state;
 
@@ -108,7 +102,7 @@ module Graph2D_Sampler (
             end
 
             ASK: begin
-                if (!slot_used[slot]) begin       // empty slot: store "not valid"
+                if (!slot_used[slot]) begin       // empty slot store "not valid"
                     got_valid <= 0;
                     got_value <= 0;
                 end
@@ -122,7 +116,7 @@ module Graph2D_Sampler (
             end
 
             STORE: begin
-                if (is_traced) begin              // remember the last two for the slope
+                if (is_traced) begin              // remember the last two
                     prev2 <= prev1;
                     prev1 <= sample;
                 end

@@ -1,5 +1,4 @@
-# Writes the data files the Verilog loads: font, presets, sine table, colours, built-in programs.
-#   python3 model/make_mem.py          (run from calc/)
+# writes the .mem files the Verilog loads
 import math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import font, progs
@@ -7,6 +6,7 @@ import font, progs
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 
 
+# 16 hues with 16 shades each, as RGB565
 def palette():
     def rgb565(r, g, b):
         return (min(r, 255) >> 3) << 11 | (min(g, 255) >> 2) << 5 | (min(b, 255) >> 3)
@@ -24,6 +24,7 @@ def palette():
 
 def write_all():
     font.write(os.path.join(HERE, 'font.mem'))
+    # one sine wave in 256 points
     with open(os.path.join(HERE, 'sine.mem'), 'w') as f:
         f.writelines(f"{int(round(16384 * math.sin(2 * math.pi * i / 256))) & 0xFFFF:04x}\n" for i in range(256))
     with open(os.path.join(HERE, 'palette.mem'), 'w') as f:
@@ -33,4 +34,4 @@ def write_all():
 
 if __name__ == '__main__':
     write_all()
-    print('font.mem, presets.mem, sine.mem, palette.mem, steps.mem written')
+    print('font.mem, sine.mem, palette.mem, steps.mem written')

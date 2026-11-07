@@ -1,13 +1,13 @@
 `timescale 1ns / 1ps
 
-// Which part of the graph is on screen
-// cx, cy = value at the centre, one pixel = 2^pw_shift. Zoom doubles or halves.
+// which part is on screen
+// cx, cy centre, pixel = 2^pw_shift
 
 module XY_View (
     input clk,
     input reset,
-    input reset_view,              // go back to the start view
-    input set_view,                // jump to set_cx, set_cy, set_shift
+    input reset_view,
+    input set_view,
     input signed [31:0] set_cx,
     input signed [31:0] set_cy,
     input [4:0] set_shift,
@@ -15,9 +15,9 @@ module XY_View (
     input zoom_out,
     input [6:0] anchor_col,        // this pixel stays put while zooming
     input [5:0] anchor_row,
-    input pan,                     // move by view_dx, view_dy pixels
+    input pan,
     input signed [8:0] view_dx,    // + means look further right
-    input signed [8:0] view_dy,    // + means look further up
+    input signed [8:0] view_dy,
     output reg signed [31:0] cx = 0,
     output reg signed [31:0] cy = 0,
     output reg [4:0] pw_shift = 13,
@@ -25,13 +25,11 @@ module XY_View (
 );
 
     localparam DEFAULT_SHIFT = 13;      // 1 pixel = 1/8
-    localparam MIN_SHIFT = 6;           // most zoomed in: 1 pixel = 1/1024
-    localparam MAX_SHIFT = 20;          // most zoomed out: 1 pixel = 16
-    localparam LIMIT = 536870912;       // limit for the centre (8192.0)
+    localparam MIN_SHIFT = 6;           // most zoomed in 1 pixel = 1/1024
+    localparam MAX_SHIFT = 20;          // most zoomed out 1 pixel = 16
+    localparam LIMIT = 536870912;
 
-    // signed = can be negative; >>> and <<< keep the sign
-
-    // how far the anchor pixel is from the centre, in pixels
+    // anchor pixel distance from the centre
     wire signed [31:0] a_col = {25'd0, anchor_col};
     wire signed [31:0] a_row = {26'd0, anchor_row};
     wire signed [31:0] a_dx = a_col - 48;
@@ -41,21 +39,18 @@ module XY_View (
     wire signed [31:0] a_x = cx + (a_dx <<< pw_shift);
     wire signed [31:0] a_y = cy + (a_dy <<< pw_shift);
 
-    // pixel size after zooming
     wire [4:0] new_shift = zoom_in ? pw_shift - 1 : pw_shift + 1;
 
-    // new centre, so the anchor pixel keeps its value
+    // new centre, anchor pixel stays put
     wire [31:0] keep_whole = ~((32'd1 << new_shift) - 1);
     wire signed [31:0] zoom_cx = (a_x - (a_dx <<< new_shift)) & keep_whole;
     wire signed [31:0] zoom_cy = (a_y - (a_dy <<< new_shift)) & keep_whole;
 
-    // new centre after panning
     wire signed [31:0] dx32 = view_dx;
     wire signed [31:0] dy32 = view_dy;
     wire signed [31:0] pan_cx = cx + (dx32 <<< pw_shift);
     wire signed [31:0] pan_cy = cy + (dy32 <<< pw_shift);
 
-    // the new centre, depending on the request
     wire signed [31:0] new_cx = set_view ? set_cx : (zoom_in || zoom_out) ? zoom_cx : pan_cx;
     wire signed [31:0] new_cy = set_view ? set_cy : (zoom_in || zoom_out) ? zoom_cy : pan_cy;
 
@@ -63,7 +58,6 @@ module XY_View (
     wire signed [31:0] new_cx_ok = (new_cx > LIMIT) ? LIMIT : (new_cx < -LIMIT) ? -LIMIT : new_cx;
     wire signed [31:0] new_cy_ok = (new_cy > LIMIT) ? LIMIT : (new_cy < -LIMIT) ? -LIMIT : new_cy;
 
-    // can we zoom further?
     wire can_zoom_in = zoom_in && (pw_shift > MIN_SHIFT);
     wire can_zoom_out = zoom_out && (pw_shift < MAX_SHIFT);
 

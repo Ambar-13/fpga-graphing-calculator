@@ -1,11 +1,11 @@
 `timescale 1ns / 1ps
 
-// Memory with f1, f2, f3 and the slope at each column
-// Each entry: {valid, value}. rdata appears one clock after raddr.
+// f1, f2, f3 and slope per column
+// entry = {valid, value}
 
 module Graph2D_Samples (
     input clk,
-    // write a sample (we picks f1, f2 or f3)
+    // write a sample
     input [6:0] waddr,
     input [2:0] we,
     input [32:0] wdata,

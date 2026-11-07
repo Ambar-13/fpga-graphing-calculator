@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// The one font table (font.mem, 5x7 in 6x8 cells), with two read ports so the left screen
-// and the drawing unit can both use it. addr = char * 5 + column, data bit r = row r.
+// 5x7 font, two read ports
+// addr = char * 5 + column
 
 module Font_Rom (
     input clk,

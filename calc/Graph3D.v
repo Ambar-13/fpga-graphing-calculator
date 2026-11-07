@@ -1,26 +1,13 @@
 `timescale 1ns / 1ps
 
-// The 3D graphing mode. Slots 3-6 hold what was typed (z = f(x, y) or any equation in x, y, z).
-// Slot 7 is the menu preview: a built-in surface (step slot 7) drawn turning slowly while the
-// menu has 3D highlighted (preview = 1).
-// Build (when a slot changes): each slot is tried as a plane (linear in x, y, z), then as a surface
-// solved for z, y or x (linear in it), then as a quadric (quadratic in z, y or x: a sphere, a
-// cylinder, a cone), which gives two sheets. Surfaces are sampled on a 13 x 13 grid with one
-// shading normal per square. Then the line where two planes meet is worked out with the built-in
-// programs.
-// Draw (every frame tick): floor grid, surfaces, planes, axes with tick marks, intersection
-// lines, axis letters and the range in view in the top right corner when turned on
-// (-5<=x<=5 and so on), all through Draw_Unit with the depth buffer.
-// Everything is kept in "box" units: the box is +-5 across (+-4 high) and stands for the part of
-// x, y, z in view. A box point b is the world point u * (b + m): u is the zoom step (one box
-// unit, 0.2 to 20) and m the pan (in box units). Only the typed formulas see world values.
+// 3D mode, slots 3-6 hold shapes
+// each slot is tried as a plane, then a surface solved for one axis, then a quadric with two sheets
 
 module Graph3D (
     input clk,
     input active,
-    input preview,                  // the menu has 3D highlighted: draw the turning preview
     input tick,
-    input slot_ready,               // the parser has a new step list for ready_slot
+    input slot_ready,               // parser has a new step list
     input [3:0] ready_slot,
 
     // controls
@@ -76,12 +63,12 @@ module Graph3D (
     output reg d_depth = 0,
     output reg d_clip = 0,
     input d_busy,
-    input d_div_go,                 // the drawing unit's divides, passed on to the engine
+    input d_div_go,                 // divides, passed on to the engine
     input signed [31:0] d_div_a,
     input signed [31:0] d_div_b,
 
     output building,
-    output busy,                    // building or drawing: the engine and drawing unit are in use
+    output busy,                    // building or drawing
     output [7:0] view_yaw,
     output [7:0] view_pitch,
     output [3:0] slots_on           // which 3D slots have something to draw
@@ -97,25 +84,26 @@ module Graph3D (
     localparam K_RESET = 8'hA1, K_ROTATE = 8'hA2, K_PLANES = 8'hA3, K_RANGE = 8'hA4;
 
     // view controls
-    reg [7:0] yaw = 96, pitch = 44;      // start at an angle where planes are well lit
+    reg [7:0] yaw = 96, pitch = 44;      // angle where planes are lit
     reg [11:0] scale = 998;
     reg spin = 0, show_int = 1, show_rng = 0;
     assign view_yaw = yaw;
     assign view_pitch = pitch;
     wire signed [8:0] pnext = $signed({pitch[7], pitch}) + (m_dy >>> 1);
 
-    // pan and zoom: m in box units, zoom step lv 0-6 = shapes reach +-1, 2, 5, 10, 20, 50, 100
+    // box is +-5 across and +-4 high
+    // zoom step lv, pan m
     reg signed [7:0] mx = 0, my = 0, mz = 0;
     reg [2:0] lv = 2;
-    reg signed [8:0] hacc = 0, vacc = 0;           // drag left over, less than one step (4 pixels)
-    reg vchg = 0;                                  // the view moved: build again
+    reg signed [8:0] hacc = 0, vacc = 0;           // drag left over, under one step
+    reg vchg = 0;                                  // the view moved build again
     function [20:0] uq(input [2:0] l);             // one box unit, Q16.16
         case (l)
             0: uq = 13107;  1: uq = 26214;  2: uq = 65536;  3: uq = 131072;
             4: uq = 262144; 5: uq = 655360; default: uq = 1310720;
         endcase
     endfunction
-    function [7:0] u10(input [2:0] l);             // one box unit, in tenths
+    function [7:0] u10(input [2:0] l);             // one box unit in tenths
         case (l)
             0: u10 = 2;  1: u10 = 4;  2: u10 = 10;  3: u10 = 20;
             4: u10 = 40; 5: u10 = 100; default: u10 = 200;
@@ -128,15 +116,14 @@ module Graph3D (
             pan = (t > 99) ? 8'sd99 : (t < -99) ? -8'sd99 : t[7:0];
         end
     endfunction
-    // a right drag slides the view along the floor: across = whichever of x / y points most to the
-    // right on screen, up / down = the other one (into the screen); never in z, so nothing slides off
-    // the top or bottom. Whole steps only, so the tick marks stay on round numbers
+    // right drag slides along the floor, never in z
+    // whole steps keep ticks on round numbers
     wire signed [9:0] hsum = hacc + m_dx;
     wire signed [9:0] vsum = vacc + m_dy;
     wire signed [8:0] hst = hsum >>> 2;
     wire signed [8:0] vst = vsum >>> 2;
-    wire [1:0] quad = (yaw + 8'd32) >> 6;          // right / into the screen: 0 +x/+y, 1 -y/+x, 2 -x/-y, 3 +y/-x
-    // the step in x and in y for each of the four directions
+    wire [1:0] quad = (yaw + 8'd32) >> 6;          // screen right and in, four directions
+    // x and y step per direction
     wire signed [8:0] dmx = (quad == 0) ? -hst : (quad == 1) ? -vst : (quad == 2) ? hst : vst;
     wire signed [8:0] dmy = (quad == 0) ? -vst : (quad == 1) ? hst : (quad == 2) ? vst : -hst;
 
@@ -182,31 +169,26 @@ module Graph3D (
         end
     end
 
-    reg [7:0] pyaw = 96;                 // the preview turns on its own
-    always @ (posedge clk) if (preview && tick) pyaw <= pyaw + 1;
-
     reg drawing = 0;                     // a frame is being drawn
     reg rdraw = 0;
 
     // what was built
-    reg [1:0] kind [3:7];
-    // {sheet, slot - 3, j * 13 + i}: {rim, valid, z Q8.8}; rim = no root here, z is where the two
-    // sheets of a quadric meet (used only next to real points, to close the seam).
-    // One memory per sheet (2048 deep each).
+    reg [1:0] kind [3:6];
+    // zmem {rim, valid, z Q8.8}
+    // rim closes a quadric's seam
     reg [17:0] zmem0 [0:2047];
     reg [17:0] zmem1 [0:2047];
-    reg [47:0] nmem0 [0:2047];           // {sheet, slot - 3, j * 12 + i}: normal Q1.14 x3
+    reg [47:0] nmem0 [0:2047];           // normal memory, Q1.14 x3
     reg [47:0] nmem1 [0:2047];
-    // planes: n and d stay in engine registers 32 + 4 * (slot - 3); the shading normal is in
-    // nmem at {slot - 3, 200} and the four corner values in zmem at {slot - 3, 200 + corner}.
-    // Intersection lines are in nmem at {0, 210 + 2 * pair} (point, direction), points at {0, 230 + n}.
-    reg [1:0] paxis [3:7];
-    reg [1:0] saxis [3:7];          // coordinate each surface is solved for
+    // plane data stays in engine registers
+    // normal and corners stored at 200
+    reg [1:0] paxis [3:6];
+    reg [1:0] saxis [3:6];          // coordinate each surface is solved for
     reg [2:0] pst [0:5];
     reg [2:0] npairs = 0;
     integer n;
     initial begin
-        for (n = 3; n <= 7; n = n + 1) kind[n] = NONE;
+        for (n = 3; n <= 6; n = n + 1) kind[n] = NONE;
         for (n = 0; n < 6; n = n + 1) pst[n] = P_NONE;
     end
 
@@ -241,21 +223,21 @@ module Graph3D (
             10: gq = 218450; 11: gq = 273063; default: gq = 327676;
         endcase
     endfunction
-    function signed [31:0] gz(input [3:0] i);      // grid z (shapes solved for x or y), -4 to 4, Q16.16
+    function signed [31:0] gz(input [3:0] i);      // grid z, -4 to 4
         case (i)
             0: gz = -262144; 1: gz = -218453; 2: gz = -174762; 3: gz = -131071; 4: gz = -87380;
             5: gz = -43689;  6: gz = 2;       7: gz = 43693;   8: gz = 87384;   9: gz = 131075;
             10: gz = 174766; 11: gz = 218457; default: gz = 262148;
         endcase
     endfunction
-    function signed [31:0] gv(input [1:0] ax, input [3:0] i);   // second free coordinate: z unless z is solved
+    function signed [31:0] gv(input [1:0] ax, input [3:0] i);   // second free coordinate
         gv = (ax == 2) ? gq(i) : gz(i);
     endfunction
-    function signed [15:0] cl8(input signed [31:0] v);     // clamp to +-60 (0x3C0000), then Q8.8
+    function signed [15:0] cl8(input signed [31:0] v);     // clamp to +-60, then Q8.8
         cl8 = (!v[31] && (|v[30:22] || (&v[21:18] && |v[17:0]))) ? 16'sd15360 :
               (v[31] && (!(&v[30:22]) || v[21:18] == 4'd0)) ? -16'sd15360 : v[23:8];
     endfunction
-    // a point with free coordinates u, v and solved coordinate t (axis = which one is solved)
+    // point from u, v and solved t
     function signed [31:0] put_x(input [1:0] ax, input signed [31:0] u, input signed [31:0] v, input signed [31:0] t);
         put_x = (ax == 0) ? t : u;
     endfunction
@@ -271,7 +253,7 @@ module Graph3D (
     function inboxz(input signed [15:0] v);        // |v| <= 1044 (4.08)
         inboxz = (v >= -16'sd1044) && (v <= 16'sd1044);
     endfunction
-    function tiny(input signed [35:0] v);          // |v| <= TOL (64), read off the top bits
+    function tiny(input signed [35:0] v);          // |v| <= TOL, from the top bits
         tiny = (v[35:7] == 0 && (!v[6] || v[5:0] == 0)) || (&v[35:6]);
     endfunction
     function big21(input signed [35:0] v);         // |v| >= 2^21
@@ -284,7 +266,7 @@ module Graph3D (
     assign slots_on = {kind[6] != NONE, kind[5] != NONE, kind[4] != NONE, kind[3] != NONE};
 
     // engine helpers (builder only)
-    reg [15:0] dirty = 16'b0000_0000_1111_1000;    // build slots 3-7 once at start
+    reg [15:0] dirty = 16'b0000_0000_0111_1000;    // build slots 3-6 once at start
     reg baux_go = 0;
     reg signed [31:0] baux_a = 0, baux_b = 0;
     reg [2:0] baux_op = 0;
@@ -316,13 +298,8 @@ module Graph3D (
     reg signed [35:0] ca = 0, cb = 0, cc = 0;
     reg signed [37:0] cd = 0;
 
-    // the classifier sums, one term a clock through one adder (52 terms):
-    //   ca = f1 - f0, cb = f2 - f0, cc = f3 - f0         (f = fv, the 12 samples)
-    //   sxx = f6 - 2 f1 + f0 (and y, z)                  second differences
-    //   txx = f9 - 3 f6 + 3 f1 - f0 (and y, z)           third differences
-    //   res4 = f4 + 2 f0 - f1 - f2 - f3, res5 = f5 - 2 f1 + f2 - 3 f3 + 3 f0
-    //   cd = ((5 ca + 7 cb + 3 cc) >>> 4) - f0
-    // term = {first, target, source (0-11 fv, 12-14 ca cb cc), shift, subtract}
+    // classifier sums, one term a clock
+    // term = {first, target, source, shift, subtract}
     function [11:0] cterm(input [5:0] t);
         case (t)
             0: cterm = {1'b1, 4'd0, 4'd1, 2'd0, 1'b0};   1: cterm = {1'b0, 4'd0, 4'd0, 2'd0, 1'b1};
@@ -353,7 +330,7 @@ module Graph3D (
             45: cterm = {1'b1, 4'd11, 4'd12, 2'd2, 1'b0}; 46: cterm = {1'b0, 4'd11, 4'd12, 2'd0, 1'b0};
             47: cterm = {1'b0, 4'd11, 4'd13, 2'd3, 1'b0}; 48: cterm = {1'b0, 4'd11, 4'd13, 2'd0, 1'b1};
             49: cterm = {1'b0, 4'd11, 4'd14, 2'd1, 1'b0}; 50: cterm = {1'b0, 4'd11, 4'd14, 2'd0, 1'b0};
-            default: cterm = {1'b1, 4'd12, 4'd0, 2'd0, 1'b1};   // cd: starts from the sum >>> 4
+            default: cterm = {1'b1, 4'd12, 4'd0, 2'd0, 1'b1};   // cd starts from the sum
         endcase
     endfunction
     reg [5:0] tn = 0;
@@ -365,27 +342,27 @@ module Graph3D (
     wire signed [37:0] t_base = !ct[11] ? acc : (t_dst == 12) ? (acc >>> 4) : 38'sd0;
     wire signed [37:0] accn = ct[0] ? t_base - t_op : t_base + t_op;
     reg signed [35:0] sxx = 0, syy = 0, szz = 0, res4 = 0, res5 = 0;
-    reg signed [35:0] txx = 0, tyy = 0, tzz = 0;    // third differences: zero for a quadratic
+    reg signed [35:0] txx = 0, tyy = 0, tzz = 0;    // third differences zero for a quadratic
     reg t_plane = 0, t_z = 0, t_y = 0, t_x = 0, q_z = 0, q_y = 0, q_x = 0;
-    reg sh = 0, bq = 0;                             // sheet being written; this slot is a quadric
+    reg sh = 0, bq = 0;                             // sheet being written, slot is quadric
     reg signed [31:0] f1 = 0;
     reg f1ok = 0;
-    reg signed [34:0] qs = 0;                       // F2 - 2 F1 + F0 = 2a
+    reg signed [34:0] qs = 0;                       // second difference = 2a
     reg signed [15:0] qz0 = 0, qz1 = 0, qzm = 0;    // the roots and the middle, clamped
     reg [2:0] qv = 0;
     reg spar = 0;
     reg signed [35:0] ddr = 0;
     reg ev_ok = 0;
-    reg signed [31:0] ev_f = 0;                     // F (the value of an equation, z - value otherwise)
+    reg signed [31:0] ev_f = 0;                     // F equation value, else z - value
     reg ev_fok = 0;
-    reg signed [15:0] ev_c = 0, aux_c = 0;          // ev_value and aux_r0 clamped, ready for zmem
+    reg signed [15:0] ev_c = 0, aux_c = 0;          // clamped values, ready for zmem
     reg signed [31:0] f0 = 0;
     reg f0ok = 0;
     wire signed [34:0] qa = qs >>> 1;                                  // a
     wire signed [34:0] qb = $signed({{3{f1[31]}}, f1}) - $signed({{3{f0[31]}}, f0}) - qa;    // b
     reg any_ok = 0;
     reg signed [15:0] z00 = 0, z10 = 0, z11 = 0, z01 = 0;
-    // normal slope along the second grid direction (x 1.25 when that is z: its step is 4/5 as long)
+    // normal slope along second grid direction
     wire signed [31:0] gx_0 = {{16{z10[15]}}, z10} + {{16{z11[15]}}, z11} - {{16{z00[15]}}, z00} - {{16{zq[15]}}, zq[15:0]};
     wire signed [31:0] gy_0 = {{16{zq[15]}}, zq[15:0]} + {{16{z11[15]}}, z11} - {{16{z00[15]}}, z00} - {{16{z10[15]}}, z10};
     wire signed [31:0] gy_n = (saxis[s] == 2) ? gy_0 : gy_0 + (gy_0 >>> 2);
@@ -393,7 +370,7 @@ module Graph3D (
     reg [3:0] zok = 0;
     reg [2:0] zre = 0;
 
-    // register writes / reads: up to 12 at a time
+    // register writes and reads, 12 at most
     reg [3:0] wn = 0, wi = 0;
     reg [5:0] ra [0:5];
     reg [32:0] rv [0:5];
@@ -413,13 +390,13 @@ module Graph3D (
     wire [20:0] wu = uq(lv);
     wire signed [7:0] wm = (wk == 0) ? mx : (wk == 1) ? my : mz;
     wire signed [31:0] wv = (wk == 0) ? ev_x : (wk == 1) ? ev_y : ev_z;
-    // run slot sl at (x, y, z); a typed formula (slots 0-6) gets the box point turned into world first
+    // run slot sl at (x, y, z)
     task run(input [3:0] sl, input signed [31:0] x, input signed [31:0] y, input signed [31:0] z, input [6:0] back);
         begin
             ev_slot <= sl;
             ev_x <= x; ev_y <= y; ev_z <= z;
             bret <= back;
-            if (sl[3] || sl == 7) begin
+            if (sl[3]) begin
                 ev_start <= 1;
                 bs <= B_EVW;
             end
@@ -430,8 +407,7 @@ module Graph3D (
         end
     endtask
 
-    // register writes: wmode 0 = r28-r31 from ca/cb/cc/cd, 1 = r28-r31 from the plane read back
-    // (biggest coefficient last)
+    // register writes, wmode picks the source
     reg wmode = 0;
     reg [5:0] w_a;
     reg signed [31:0] w_d;
@@ -447,8 +423,7 @@ module Graph3D (
         endcase
     end
 
-    // register copies: cmode 0 = r28-r31 into this slot's plane registers,
-    // 1 = planes pl[ia], pl[ib], pl[ic] into r4-r7, r8-r11, r24-r27
+    // register copies, cmode picks the source
     reg cmode = 0;
     reg [3:0] cn = 0, ci = 0;
     reg [32:0] cpv = 0;
@@ -466,10 +441,10 @@ module Graph3D (
         end
     endtask
 
-    // F for the classifier: the value for an equation, z - value for a plain expression
+    // F equation value, else z - value
     wire signed [32:0] fz = {ev_z[31], ev_z} - {ev_value[31], ev_value};
     wire fz_ok = (fz[32] == fz[31]);                // fits in 32 bits
-    wire signed [32:0] dzc = $signed({ev_f[31], ev_f}) - $signed({f0[31], f0});     // F(x, y, 1) - F(x, y, 0)
+    wire signed [32:0] dzc = $signed({ev_f[31], ev_f}) - $signed({f0[31], f0});     // f(x, y, 1) - F(x, y, 0)
 
     always @ (posedge clk) begin
         ev_start <= 0;
@@ -481,12 +456,11 @@ module Graph3D (
         if (vchg) dirty[6:3] <= 4'b1111;
 
         case (bs)
-            B_IDLE: if ((active || preview) && !drawing && !rdraw && dirty[7:3] != 0) begin
+            B_IDLE: if (active && !drawing && !rdraw && dirty[6:3] != 0) begin
                 if (dirty[3]) begin s <= 3; dirty[3] <= 0; end
                 else if (dirty[4]) begin s <= 4; dirty[4] <= 0; end
                 else if (dirty[5]) begin s <= 5; dirty[5] <= 0; end
-                else if (dirty[6]) begin s <= 6; dirty[6] <= 0; end
-                else begin s <= 7; dirty[7] <= 0; end
+                else begin s <= 6; dirty[6] <= 0; end
                 k <= 0;
                 bs <= B_C0;
             end
@@ -499,13 +473,12 @@ module Graph3D (
                 ev_fok <= ev_valid && (ev_has_eq || fz_ok);
                 bs <= bret;
             end
-            // box to world, one coordinate a time: w = u * (b + m)
+            // box to world, w = u * (b + m)
             B_W0: begin
                 wb <= wv[24:0] + {wm[7], wm, 16'd0};
                 bs <= B_W1;
             end
-            // multiply the size and put the sign back after, one step a clock: the open tools
-            // dropped the top bit of the signed multiply (negative x, y came out huge on the board)
+            // multiply sizes, then restore the sign
             B_W1: begin
                 wmag <= wb[24] ? -wb[23:0] : wb[23:0];
                 wneg <= wb[24];
@@ -573,7 +546,7 @@ module Graph3D (
                 bs <= bret;
             end
 
-            // try the slot at the six classifier points
+            // try the slot at six points
             B_C0: begin
                 case (k)
                     0: run(s, U, V, W, B_C1);
@@ -600,7 +573,7 @@ module Graph3D (
                     bs <= B_C0;
                 end
             end
-            B_C2: begin                       // one term of the classifier sums a clock (see cterm)
+            B_C2: begin                       // one classifier term a clock
                 acc <= accn;
                 case (t_dst)
                     0: ca <= accn[35:0];
@@ -622,7 +595,7 @@ module Graph3D (
             end
             B_C3: begin                       // the tests, stored
                 kind[s] <= NONE;
-                // (the second differences too: x^2 - y^2 fools points 4 and 5 on their own)
+                // second differences catch x^2 - y^2
                 t_plane <= fok[8:0] == 9'h1FF && tiny(res4) && tiny(res5) && tiny(sxx) && tiny(syy) && tiny(szz) &&
                            !(tiny(ca) && tiny(cb) && tiny(cc));
                 t_z <= fok[0] && fok[3] && fok[8] && !tiny(cc) && tiny(szz);
@@ -633,7 +606,7 @@ module Graph3D (
                 q_x <= fok[0] && fok[1] && fok[6] && fok[9] && !tiny(sxx) && tiny(txx);
                 bs <= B_C4;
             end
-            B_C4: begin                       // plane, a surface solved for z / y / x, or a quadric in z / y / x
+            B_C4: begin                       // plane, surface or quadric
                 bj <= 0; bi <= 0; bidx <= 0;
                 any_ok <= 0;
                 sh <= 0;
@@ -669,7 +642,7 @@ module Graph3D (
                     nwe <= 1;                      // shading normal
                     nwa <= {sh, s[2:0] - 3'd3, 8'd200};
                     nwd <= {rv[0][17:2], rv[1][17:2], rv[2][17:2]};
-                    // the coefficient that is biggest is solved for
+                    // solve for the biggest coefficient
                     if (iabs({{4{rv[0][31]}}, rv[0][31:0]}) >= iabs({{4{rv[1][31]}}, rv[1][31:0]}) &&
                         iabs({{4{rv[0][31]}}, rv[0][31:0]}) >= iabs({{4{rv[2][31]}}, rv[2][31:0]})) begin
                         paxis[s] <= 0;
@@ -714,7 +687,7 @@ module Graph3D (
                 end
             end
 
-            // surface: z on a 13 x 13 grid, z = -F(x, y, 0) / (F(x, y, 1) - F(x, y, 0))
+            // surface z on the grid
             B_S0: run(s, put_x(saxis[s], gq(bi), gv(saxis[s], bj), 0), put_y(saxis[s], gq(bi), gv(saxis[s], bj), 0),
                       put_z(saxis[s], gq(bi), gv(saxis[s], bj), 0), B_S1);
             B_S1: begin
@@ -724,7 +697,7 @@ module Graph3D (
                     put_z(saxis[s], gq(bi), gv(saxis[s], bj), ONE), B_S2);
             end
             B_S2: begin
-                if (bq) begin                 // quadric: F at t = 2 as well
+                if (bq) begin                 // quadric F at t = 2 too
                     f1 <= ev_f;
                     f1ok <= ev_fok;
                     run(s, put_x(saxis[s], gq(bi), gv(saxis[s], bj), 2 * ONE), put_y(saxis[s], gq(bi), gv(saxis[s], bj), 2 * ONE),
@@ -754,7 +727,7 @@ module Graph3D (
                 if (aux_v0) any_ok <= 1;
                 bs <= B_S4;
             end
-            // quadric: F(t) = a t^2 + b t + c through F0, F1, F2; program 10 finds the roots
+            // quadric program 10 finds the roots
             B_Q0: begin
                 qs <= ev_f - (f1 <<< 1) + f0;
                 qv[0] <= f0ok && f1ok && ev_fok;
@@ -778,14 +751,14 @@ module Graph3D (
                 qv <= {rv[2][32], rv[1][32], rv[0][32]};
                 bs <= B_Q3;
             end
-            B_Q3: begin                       // sheet 0: the first root, or the middle as a rim point
+            B_Q3: begin                       // sheet 0 first root or rim point
                 zwe <= 1;
                 zwa <= {1'b0, s[2:0] - 3'd3, bidx};
                 zwd <= qv[0] ? {2'b01, qz0} : qv[2] ? {2'b10, qzm} : 18'd0;
                 if (qv[0] || qv[1]) any_ok <= 1;
                 bs <= B_Q5;
             end
-            B_Q5: begin                       // sheet 1: the second root
+            B_Q5: begin                       // sheet 1 the second root
                 zwe <= 1;
                 zwa <= {1'b1, s[2:0] - 3'd3, bidx};
                 zwd <= qv[1] ? {2'b01, qz1} : qv[2] ? {2'b10, qzm} : 18'd0;
@@ -810,7 +783,7 @@ module Graph3D (
                 end
             end
 
-            // surface: one normal per square
+            // surface one normal per square
             B_N0: begin za_b <= {sh, s[2:0] - 3'd3, m13(bj) + bi}; bs <= B_N1; end
             B_N1: begin za_b <= {sh, s[2:0] - 3'd3, m13(bj) + bi + 8'd1}; bs <= B_N2; end
             B_N2: begin
@@ -827,10 +800,10 @@ module Graph3D (
                 z11 <= zq[15:0]; zok[2] <= zq[16] | zq[17]; zre[2] <= zq[16];
                 bs <= B_N5;
             end
-            B_N5: begin                       // a square is drawn when every corner is usable and one is real
+            B_N5: begin                       // draw if corners usable, one real
                 if (zok[2:0] == 3'b111 && (zq[16] || zq[17]) && (zre[2:0] != 0 || zq[16])) begin
                     z01 <= zq[15:0];
-                    // gx = (z10 + z11) - (z00 + zq), gy = (zq + z11) - (z00 + z10), kept for the next state
+                    // gx, gy kept for next state
                     ngx <= gx_0;
                     ngy <= gy_n;
                     bs <= B_N9;
@@ -843,7 +816,7 @@ module Graph3D (
                 end
             end
             B_N9: run(8, -(ngx <<< 4), -(ngy <<< 4), 32'sd6832, B_N6);     // (-gx, -gy, 2h) << 4
-            B_N6: begin        // normal done: read r0-r2
+            B_N6: begin        // normal done read r0-r2
                 ra[0] <= 0; ra[1] <= 1; ra[2] <= 2;
                 rn <= 3; ri <= 0; bret <= B_N7;
                 bs <= B_RR0;
@@ -851,7 +824,7 @@ module Graph3D (
             B_N7: begin
                 nwe <= 1;
                 nwa <= {sh, s[2:0] - 3'd3, m12(bj) + bi};
-                // normal in (u, v, solved) order, put back into (x, y, z)
+                // normal back into x, y, z order
                 case (saxis[s])
                     2: nwd <= {rv[0][17:2], rv[1][17:2], rv[2][17:2]};
                     1: nwd <= {rv[0][17:2], rv[2][17:2], rv[1][17:2]};
@@ -884,9 +857,9 @@ module Graph3D (
                 end
             end
 
-            // next dirty slot, or the intersections
+            // next dirty slot or the intersections
             B_NEXT: begin
-                if (dirty[7:3] != 0) bs <= B_IDLE;
+                if (dirty[6:3] != 0) bs <= B_IDLE;
                 else begin
                     np <= 0;
                     k <= 3;
@@ -905,7 +878,7 @@ module Graph3D (
                 else k <= k + 1;
             end
 
-            // pairs: u = n1 x n2; parallel if |u|^2 is tiny, else the line
+            // pairs u = n1 x n2
             B_I1: begin
                 if (np < 2 || ia + 1 >= np) begin
                     npairs <= pi;
@@ -970,7 +943,7 @@ module Graph3D (
                 bs <= B_I1;
             end
 
-            // triples: det = n1 . (n2 x n3); a point if it is not tiny and the point is in the box
+            // three planes point if not tiny
             default: bs <= B_IDLE;
         endcase
     end
@@ -980,7 +953,7 @@ module Graph3D (
     wire signed [11:0] o_sx, o_sy;
     wire signed [15:0] o_x1, o_y2, o_z2;
     reg signed [15:0] px = 0, py = 0, pz = 0;
-    // the four sines for this frame, looked up once at the start
+    // the four sines, looked up once
     reg signed [15:0] sine [0:255];
     initial $readmemh("sine.mem", sine);
     reg [7:0] sa = 0;
@@ -992,7 +965,7 @@ module Graph3D (
                     .sx(o_sx), .sy(o_sy), .x1o(o_x1), .y2o(o_y2), .z2o(o_z2),
                     .cy(s_cy), .syw(s_sy), .cp(s_cp), .sp(s_sp));
 
-    // the point to project is worked out from pmode and its number qc (0-3 corners, 4 normal)
+    // point to project, from pmode and qc
     localparam PM_GRID = 0, PM_SURF = 1, PM_PLANE = 2, PM_AXIS = 3, PM_LINE = 4, PM_LETTER = 6, PM_TICK = 7;
     reg [2:0] pmode = 0;
     reg signed [15:0] ptx, pty, ptz;
@@ -1014,26 +987,25 @@ module Graph3D (
                R_RG3 = 48, R_RG4 = 49, R_RG5 = 50, R_PC1 = 51, R_END = 52;
     reg [6:0] rs = R_IDLE, rret = R_IDLE, rret2 = R_IDLE;
 
-    // the view for this frame: the axes go through the world origin, at box -m
+    // axes go through the world origin
     reg signed [7:0] fmx = 0, fmy = 0, fmz = 0;
     reg [2:0] flv = 2;
-    reg fprev = 0;                       // this frame is the menu preview: slot 7 only, no text
     wire signed [15:0] ox = -$signed({fmx, 8'd0}), oy = -$signed({fmy, 8'd0}), oz = -$signed({fmz, 8'd0});
-    // an axis is drawn when the origin is near enough to the box
+    // draw an axis if origin is near
     wire [2:0] axv = {fmx >= -10 && fmx <= 10 && fmy >= -10 && fmy <= 10,
                       fmx >= -10 && fmx <= 10 && fmz >= -7 && fmz <= 7,
                       fmy >= -10 && fmy <= 10 && fmz >= -7 && fmz <= 7};
-    reg signed [4:0] tk = 0;             // tick mark position along the axis, box units
+    reg signed [4:0] tk = 0;             // tick position along the axis
     wire signed [15:0] tk16 = {{3{tk[4]}}, tk, 8'd0};
 
     reg [3:0] rsl = 3;                   // slot being drawn
     reg [3:0] ri_ = 0, rj = 0;
     reg [2:0] rk = 0;
     reg signed [15:0] zc0 = 0, zc1 = 0, zc2 = 0, zc3 = 0;
-    reg rpl = 0;                         // drawing a plane (its corners are at 200-203)
+    reg rpl = 0;                         // drawing a plane
     reg rsh = 0;                         // which sheet of a quadric
     reg [2:0] zr = 0;                    // corners that are real points (not rim)
-    // shapes stop at +-5 in x and y but +-4 in z
+    // shapes stop at +-5, z at +-4
     assign d_klim = ((rpl ? paxis[rsl] : saxis[rsl]) == 2) ? 16'sd1024 : 16'sd1280;
     reg signed [15:0] wp0x = 0, wp0y = 0, wp0z = 0, wux = 0, wuy = 0, wuz = 0;
     reg ptw = 0;
@@ -1047,8 +1019,7 @@ module Graph3D (
     reg signed [15:0] prev_d = 0;
     reg signed [15:0] lpx = 0, lpy = 0, lpz = 0;
     reg [4:0] tchar_i = 0;
-    // where the axis letter goes: the tip, or where the axis leaves the screen (found by halving
-    // between the origin, on screen, and the tip, off it)
+    // where the axis letter goes
     reg signed [11:0] lx = 0, ly = 0, lix = 0, liy = 0, lox = 0, loy = 0;
     reg [2:0] lit = 0;
     function lon(input signed [11:0] x, input signed [11:0] y);      // the letter fits on screen
@@ -1089,10 +1060,10 @@ module Graph3D (
             PM_AXIS: begin
                 ptx = (rk == 0) ? (pc[0] ? 16'sd2560 : -16'sd2560) : ox;
                 pty = (rk == 1) ? (pc[0] ? 16'sd2560 : -16'sd2560) : oy;
-                ptz = (rk == 2) ? (pc[0] ? 16'sd1792 : -16'sd1792) : oz;    // z shorter: the screen is wide, not tall
+                ptz = (rk == 2) ? (pc[0] ? 16'sd1792 : -16'sd1792) : oz;    // z shorter, the screen is wide
             end
             PM_LINE: begin ptx = lpx; pty = lpy; ptz = lpz; end
-            PM_LETTER: begin                 // 0: the tip, 1: the origin (to see which way the axis runs)
+            PM_LETTER: begin                 // 0 the tip, 1 the origin
                 ptx = (rk == 0 && pc == 0) ? 16'sd2765 : ox;
                 pty = (rk == 1 && pc == 0) ? 16'sd2765 : oy;
                 ptz = (rk == 2 && pc == 0) ? 16'sd1997 : oz;
@@ -1104,13 +1075,13 @@ module Graph3D (
             end
         endcase
     end
-    // k (the clip value) at each corner of the square being drawn
+    // clip value at each corner
     wire signed [15:0] kv0 = zc0, kv1 = zc1, kv2 = zc2, kv3 = zc3;
 
     reg [2:0] pi_r = 0;
     wire [31:0] sdabs = sd[31] ? -sd : sd;
-    reg [31:0] sda = 0;                  // |n . light|, kept a clock before the shade
-    wire [31:0] sraw = 32'd7 + (sda >> 11);  // shade 7-15: no face too dark to see
+    reg [31:0] sda = 0;                  // |n . light|, one clock early
+    wire [31:0] sraw = 32'd7 + (sda >> 11);  // shade 7-15, never too dark
     wire [3:0] shade = (sraw > 15) ? 4'd15 : sraw[3:0];
 
     function [7:0] m13(input [3:0] v);
@@ -1124,7 +1095,7 @@ module Graph3D (
         dig = 7'd48 + t;
     endfunction
 
-    // one shared multiplier for the renderer: up to 4 products a batch (mA x mB -> mR)
+    // shared multiplier, four products a batch
     reg signed [31:0] mA [0:3], mB [0:3];
     reg signed [47:0] mR [0:3];        // every product used fits in 48 bits
     reg signed [31:0] mula = 0, mulb = 0;
@@ -1145,10 +1116,10 @@ module Graph3D (
         end
     endtask
 
-    // a box value on axis a as world text, 4 characters: " 1.4", "-0.4", "  12", "-140".
-    // World in tenths = (m * 256 + q) * u10 / 256, rounded; then decimal digits by subtraction.
+    // box value as world text, 4 characters
+    // tenths, then digits by subtraction
     reg [6:0] nret = 0;
-    // corner rows, drawn right to left from the screen edge, each character on a white cell
+    // corner rows, drawn right to left
     reg signed [11:0] cx = 0, cy = 0;
     reg [2:0] cj = 0;
     reg [1:0] ck = 0;
@@ -1165,7 +1136,7 @@ module Graph3D (
     wire [6:0] nc1 = nsmall ? dig(nd1) : (nd3 == 0) ? nsg : dig(nd3);
     wire [6:0] nc2 = nsmall ? "." : dig(nd2);
     wire [6:0] nc3 = nsmall ? dig(nd0) : dig(nd1);
-    // the corner rows keep a number's characters except spaces and a ".0" ending
+    // corner rows drop spaces and .0
     wire [6:0] ncj = (cj == 1) ? nc0 : (cj == 2) ? nc1 : (cj == 3) ? nc2 : nc3;    // character cj - 1
     wire keep = ncj != " " && !(nsmall && nd0 == 0 && cj >= 3);
     task fmt(input signed [15:0] q, input [1:0] a, input [6:0] back);
@@ -1204,26 +1175,25 @@ module Graph3D (
     endtask
 
     wire signed [31:0] lk32 = lk;
-    wire signed [31:0] lt = (lk32 <<< 6) + (lk32 <<< 2) + (lk32 <<< 1);   // lk * 70: sample position along the line, Q8.8
+    wire signed [31:0] lt = (lk32 <<< 6) + (lk32 <<< 2) + (lk32 <<< 1);   // sample position along the line
     wire in_box = (lpx >= -1280 && lpx <= 1280 && lpy >= -1280 && lpy <= 1280 && lpz >= -1024 && lpz <= 1024);
-    reg inb = 0;                         // in_box, kept so the draw decision does not wait on the compares
+    reg inb = 0;                         // in_box, kept for the draw decision
 
     always @ (posedge clk) begin
         d_go <= 0;
         case (rs)
-            R_IDLE: if ((active || preview) && tick && !building && dirty[7:3] == 0 && !vchg) begin
-                fprev <= preview;
-                fyaw <= preview ? pyaw : yaw;
-                fpitch <= preview ? 8'd40 : pitch;
+            R_IDLE: if (active && tick && !building && dirty[6:3] == 0 && !vchg) begin
+                fyaw <= yaw;
+                fpitch <= pitch;
                 fscale <= scale;
-                fmx <= preview ? 8'sd0 : mx; fmy <= preview ? 8'sd0 : my; fmz <= preview ? 8'sd0 : mz;
-                flv <= preview ? 3'd2 : lv;
+                fmx <= mx; fmy <= my; fmz <= mz;
+                flv <= lv;
                 rdraw <= 1;
                 rk <= 0;
                 rs <= R_SN;
             end
-            R_SN: begin                       // sines: cos yaw, sin yaw, cos pitch, sin pitch
-                case (rk)                     // (each read arrives one clock after its address)
+            R_SN: begin                       // sines for yaw and pitch
+                case (rk)                     // one clock after each address
                     0: sa <= fyaw + 8'd64;
                     1: sa <= fyaw;
                     2: begin sa <= fpitch + 8'd64; s_cy <= sq; end
@@ -1235,9 +1205,9 @@ module Graph3D (
                 if (rk == 5) rs <= R_Q0;
             end
 
-            // shared: project qn points (qx/qy/qz)
+            // project qn points
             R_PROJ: begin
-                // point qc is picked this clock (ptr), fed in next clock, out 6 clocks after that
+                // point in next clock, out 6 later
                 ptrx <= ptx; ptry <= pty; ptrz <= ptz;
                 if (qc >= 1 && qc - 1 < qn) begin
                     px <= ptrx;
@@ -1266,7 +1236,7 @@ module Graph3D (
                 drawing <= 1;
                 rs <= R_CLR2;
             end
-            R_N1: begin                       // world value: sign, and the number to turn into digits
+            R_N1: begin                       // world value sign and number
                 nneg <= nv < 0;
                 nsmall <= nab < 100;
                 nzero <= nab == 0;
@@ -1275,7 +1245,7 @@ module Graph3D (
                 npl <= 3;
                 rs <= R_N2;
             end
-            R_N2: begin                       // thousands, hundreds, tens by subtraction, then ones
+            R_N2: begin                       // thousands, hundreds, tens, then ones
                 if (npl == 0) begin
                     nd0 <= nx[3:0];
                     rs <= nret;
@@ -1296,10 +1266,10 @@ module Graph3D (
                 draw(R_GRID);
             end
 
-            // floor grid: 14 lines at z = -4
+            // floor grid 14 lines
             R_GRID: begin
                 if (rk == 7) begin
-                    rsl <= fprev ? 7 : 3;
+                    rsl <= 3;
                     rs <= R_SS;
                 end
                 else begin
@@ -1324,21 +1294,21 @@ module Graph3D (
             // surfaces and planes, slot by slot
             R_SS: begin
                 ri_ <= 0; rj <= 0;
-                // orange, teal, magenta, yellow: apart from each other and from the axis colours
+                // orange, teal, magenta, yellow
                 hue <= (rsl == 4) ? 8'd7 : (rsl == 5) ? 8'd9 : (rsl == 6) ? 8'd8 : 8'd2;
                 rpl <= (kind[rsl] == PLANE);
                 rsh <= 0;
                 if (kind[rsl] != NONE) rs <= R_SQ0;
                 else rs <= R_SNEXT;
             end
-            // the four corner values (a plane's are at 200-203) and the normal
+            // four corners and the normal
             R_SQ0: begin za_r <= {rsh, rsl[2:0] - 3'd3, rpl ? 8'd200 : m13(rj) + ri_};
                          na <= {rsh, rsl[2:0] - 3'd3, rpl ? 8'd200 : m12(rj) + ri_}; rs <= R_SQ1; end
             R_SQ1: begin za_r <= {rsh, rsl[2:0] - 3'd3, rpl ? 8'd201 : m13(rj) + ri_ + 8'd1}; rs <= R_SQ2; end
             R_SQ2: begin zc0 <= zq[15:0]; zv[0] <= zq[16] | zq[17]; zr[0] <= zq[16]; za_r <= {rsh, rsl[2:0] - 3'd3, rpl ? 8'd202 : m13(rj) + ri_ + 8'd14}; rs <= R_SQ3; end
             R_SQ3: begin zc1 <= zq[15:0]; zv[1] <= zq[16] | zq[17]; zr[1] <= zq[16]; za_r <= {rsh, rsl[2:0] - 3'd3, rpl ? 8'd203 : m13(rj) + ri_ + 8'd13}; rs <= R_SQ4; end
             R_SQ4: begin zc2 <= zq[15:0]; zv[2] <= zq[16] | zq[17]; zr[2] <= zq[16]; rs <= R_SQ5; end
-            R_SQ5: begin                      // every corner usable and one real (see B_N5)
+            R_SQ5: begin                      // corners usable and one real
                 zc3 <= zq[15:0]; zv[3] <= zq[16] | zq[17];
                 if (zv[2:0] == 3'b111 && (zq[16] || zq[17]) && (zr != 0 || zq[16])) begin
                     pmode <= rpl ? PM_PLANE : PM_SURF;
@@ -1367,7 +1337,7 @@ module Graph3D (
                     rs <= R_SQ0;
                 end
             end
-            R_SH0: begin        // shade from the turned normal: n . light
+            R_SH0: begin        // shade from the turned normal
                 mA[0] <= nx1; mB[0] <= LX;
                 mA[1] <= ny2; mB[1] <= LY;
                 mA[2] <= nz2; mB[2] <= LZ;
@@ -1400,7 +1370,7 @@ module Graph3D (
                 draw(kind[rsl] == PLANE ? R_SNEXT : R_SQ6);
             end
             R_SNEXT: begin
-                if (rsl == 6 || fprev) begin
+                if (rsl == 6) begin
                     rk <= 0;
                     rs <= R_AX;
                 end
@@ -1424,7 +1394,7 @@ module Graph3D (
                 end
             end
 
-            // tick marks: one per box unit along each axis, none at the origin
+            // tick marks, one per box unit
             R_TK: begin
                 if (rk == 3) begin
                     pi_r <= 0;
@@ -1440,7 +1410,7 @@ module Graph3D (
                     proj(1, R_TK2);
                 end
             end
-            R_TK2: begin                      // 3 pixels across the axis (upright, or flat for z)
+            R_TK2: begin                      // 3 pixels across the axis
                 d_cmd <= 2; d_depth <= 1; d_clip <= 0;
                 d_col <= (rk == 0) ? 8'h3C : (rk == 1) ? 8'h4C : 8'h5C;
                 d_x0 <= (rk == 2) ? rsx[0] - 1 : rsx[0]; d_y0 <= (rk == 2) ? rsy[0] : rsy[0] - 1;
@@ -1458,9 +1428,9 @@ module Graph3D (
                 draw(R_AX);
             end
 
-            // intersection lines: 65 samples along each, joined while inside the box
+            // plane lines, 65 samples each
             R_L0: begin
-                if (pi_r >= npairs || !show_int || fprev) begin
+                if (pi_r >= npairs || !show_int) begin
                     rk <= 0;
                     rs <= R_LET;
                 end
@@ -1473,7 +1443,7 @@ module Graph3D (
                     rs <= R_LR;
                 end
             end
-            R_LR: begin                       // nmem: point on the line, then direction
+            R_LR: begin                       // nmem point, then direction
                 rk <= rk + 1;
                 if (rk == 0) na <= {4'd0, 8'd211 + {pi_r, 1'b0}};
                 if (rk == 1) begin wp0x <= nq[47:32]; wp0y <= nq[31:16]; wp0z <= nq[15:0]; end
@@ -1522,7 +1492,7 @@ module Graph3D (
             // axis letters
             R_LET: begin
                 if (rk == 3) begin
-                    rk <= (show_rng && !fprev) ? 0 : 3;
+                    rk <= show_rng ? 0 : 3;
                     rs <= R_RG0;
                 end
                 else if (!axv[rk]) rk <= rk + 1;
@@ -1541,7 +1511,7 @@ module Graph3D (
                     lit <= 0;
                     rs <= R_LP1;
                 end
-                else begin                    // origin off screen too: just keep it inside
+                else begin                    // origin off screen keep it inside
                     lx <= (rsx[0] < 2) ? 12'sd2 : (rsx[0] > 93) ? 12'sd93 : rsx[0];
                     ly <= (rsy[0] < 3) ? 12'sd3 : (rsy[0] > 51) ? 12'sd51 : rsy[0];
                     rs <= R_LBG;
@@ -1571,17 +1541,17 @@ module Graph3D (
                 rk <= rk + 1;
                 draw(R_LET);
             end
-            // the range in view, top right: one row per axis, "lo<=x<=hi"
+            // range in view, top right
             R_RG0: begin
                 if (rk == 3) rs <= R_FLIP;
                 else begin
-                    cx <= 89;                 // 1 pixel in from the right and top, 1 between rows
+                    cx <= 89;                 // 1 pixel from the edges
                     cy <= 2 + (rk << 3) + (rk << 1);
                     fmt((rk == 2) ? 16'sd1024 : 16'sd1280, rk[1:0], R_RG1);
                 end
             end
             R_RG1: begin cj <= 4; rs <= R_RG2; end
-            R_RG2: begin                      // the top value, last character first
+            R_RG2: begin                      // top value, last character first
                 if (cj == 0) begin
                     ck <= 0;
                     rs <= R_RG3;
@@ -1599,7 +1569,7 @@ module Graph3D (
                 end
             end
             R_RG4: begin cj <= 4; rs <= R_RG5; end
-            R_RG5: begin                      // the bottom value, last character first
+            R_RG5: begin                      // bottom value, last character first
                 if (cj == 0) begin
                     rk <= rk + 1;
                     rs <= R_RG0;
@@ -1633,7 +1603,7 @@ module Graph3D (
     end
 
     // grid helpers for the renderer
-    function signed [15:0] gg(input [2:0] i);       // floor grid lines, Q8.8 (-9 to 9, past the surfaces)
+    function signed [15:0] gg(input [2:0] i);       // floor lines, Q8.8, -9 to 9
         case (i)
             0: gg = -2304; 1: gg = -1536; 2: gg = -768; 3: gg = 0;
             4: gg = 768; 5: gg = 1536; default: gg = 2304;
@@ -1645,6 +1615,5 @@ module Graph3D (
     function signed [15:0] gz13(input [3:0] i);     // surface grid z, Q8.8
         gz13 = gz(i) >>> 8;
     endfunction
-
 
 endmodule

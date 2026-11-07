@@ -1,5 +1,5 @@
-# The shared 5x7 font (6x8 cells). Writes font.mem: 128 chars x 5 columns, bit r = row r (top = bit 0).
-# Codes 1-7 are the special signs used on the keys and in formulas; 127 is a less-or-equal sign.
+# the 5x7 font, 128 characters of 5 columns
+# codes 1-7 and 127 are special signs
 
 TIMES, DIVIDE, ROOT, PI, ANGLE, THETA, BLOCK = 1, 2, 3, 4, 5, 6, 7
 LE = 127
@@ -99,6 +99,7 @@ G = {
 }
 
 
+# one character as 5 column bytes, top is bit 0
 def columns(ch):
     rows = G.get(ch, G['?']).split('|')
     out = []

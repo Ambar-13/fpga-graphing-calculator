@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// Q16.16 divide, q = a / b rounded to nearest. One quotient bit per clock (about 54 clocks).
-// valid = 0 for b = 0 or a result outside the Q16.16 range.
+// Q16.16 divide, rounded, about 54 clocks
+// invalid for b = 0 or overflow
 
 module Divider (
     input clk,
@@ -38,6 +38,7 @@ module Divider (
                 state <= LOAD;
             end
 
+            // b = 0 stops here
             LOAD: begin
                 if (bl == 0) begin
                     q <= 0;
@@ -57,7 +58,7 @@ module Divider (
             end
 
             RUN: begin
-                // shift the next numerator bit in at the bottom of rem, the quotient bit in at the bottom of quo
+                // next numerator bit, next quotient bit
                 num <= num << 1;
                 if (trial >= {1'b0, den}) begin
                     rem <= trial - {1'b0, den};

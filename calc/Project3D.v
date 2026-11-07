@@ -1,32 +1,26 @@
 `timescale 1ns / 1ps
 
-// Rotates a point by yaw (about z) then pitch, and projects it to the screen.
-// Pipelined: one point in per cycle, result 5 cycles later.
-// Points are Q8.8, sin/cos are Q1.14. Also used for normals (Q1.14 in, Q1.14 out
-// on x1/y2/z2). scale = pixels per unit x 256. The caller looks up the four sines.
+// rotates a point, projects to screen
+// one point per clock, 5 clock delay
 
 module Project3D (
     input clk,
-    input [11:0] scale,
+    input [11:0] scale,                     // pixels per unit x 256
     input signed [15:0] x, y, z,
     output reg signed [11:0] sx = 0,        // screen column / row
     output reg signed [11:0] sy = 0,
     output reg signed [15:0] x1o = 0,       // rotated point, y2 = depth
     output reg signed [15:0] y2o = 0,
     output reg signed [15:0] z2o = 0,
-    input signed [15:0] cy, syw, cp, sp     // cos yaw, sin yaw, cos pitch, sin pitch (Q1.14)
+    input signed [15:0] cy, syw, cp, sp     // sines and cosines, Q1.14
 );
     wire signed [12:0] sc = {1'b0, scale};
 
-    // stage 1
     reg signed [31:0] a1 = 0, a2 = 0, a3 = 0, a4 = 0;
     reg signed [15:0] z_1 = 0;
-    // stage 2
     reg signed [15:0] x1_2 = 0, y1_2 = 0, z_2 = 0;
-    // stage 3
     reg signed [31:0] b1 = 0, b2 = 0, b3 = 0, b4 = 0;
     reg signed [15:0] x1_3 = 0;
-    // stage 4
     reg signed [15:0] x1_4 = 0, y2_4 = 0, z2_4 = 0;
 
     wire signed [32:0] x1_sum = a1 - a2;

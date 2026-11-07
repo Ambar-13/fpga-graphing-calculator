@@ -1,33 +1,30 @@
 `timescale 1ns / 1ps
 
-// Finds a root (f = 0) or a crossing (fa = fb) between lo and hi
-// by halving the gap each round. found = 0 if it was a jump, not a root (like 1/x).
+// finds a root or a crossing
+// found = 0 on a jump
 
 module Graph2D_Bisect (
     input clk,
     input start,
-    input crossing,                  // 0: root of f_a      1: where f_a = f_b
+    input crossing,                  // 0 root, 1 crossing
     input [1:0] slot_a,
     input [1:0] slot_b,
-    input signed [31:0] lo_in,       // the answer is between lo_in ...
-    input signed [31:0] hi_in,       // ... and hi_in
-    input lo_negative,               // 1 if the function is negative at lo_in
-    input signed [32:0] tolerance,   // the answer must be this close to 0
-    // evaluator
+    input signed [31:0] lo_in,       // the answer is between lo_in 
+    input signed [31:0] hi_in,
+    input lo_negative,               // 1 if negative at lo_in
+    input signed [32:0] tolerance,   // how close to 0
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // result
     output done,
     output reg found = 0,
     output reg signed [31:0] x = 0,
     output reg signed [31:0] y = 0
 );
 
-    // states
     localparam IDLE = 0, CHECK = 1, ASK_A = 2, WAIT_A = 3, ASK_B = 4, WAIT_B = 5, DECIDE = 6,
                FINISH = 7;
 
@@ -37,7 +34,7 @@ module Graph2D_Bisect (
     (* use_dsp = "yes" *) reg signed [31:0] lo = 0, hi = 0, mid = 0;
     reg lo_neg = 0;
     reg [4:0] rounds = 0;
-    reg last = 0;                    // 1 in the final round
+    reg last = 0;
     reg signed [31:0] fa = 0, fb = 0;
 
     assign eval_x = mid;
@@ -45,15 +42,14 @@ module Graph2D_Bisect (
     assign eval_start = (state == ASK_A) || (state == ASK_B);
     assign done = (state == FINISH);
 
-    // the function we want to be 0 at the middle
+    // function that should be 0
     wire signed [32:0] g = crossing ? (fa - fb) : fa;
-    // sizes (always positive) for the "close to 0" check
+    // sizes for the "close to 0" check
     wire signed [32:0] ev33 = eval_value;
     wire signed [32:0] ev_size = (ev33 < 0) ? -ev33 : ev33;
     wire signed [32:0] diff_b = fa - eval_value;
     wire signed [32:0] diff_b_size = (diff_b < 0) ? -diff_b : diff_b;
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:   next_state = start ? CHECK : IDLE;
@@ -63,7 +59,7 @@ module Graph2D_Bisect (
                 if (!eval_done)
                     next_state = WAIT_A;
                 else if (!eval_valid)
-                    next_state = FINISH;                  // undefined here: give up
+                    next_state = FINISH;                  // undefined here give up
                 else if (crossing)
                     next_state = ASK_B;
                 else
@@ -82,7 +78,6 @@ module Graph2D_Bisect (
         endcase
     end
 
-    // state register and the work in each state
     always @ (posedge clk) begin
         state <= next_state;
 
@@ -131,7 +126,7 @@ module Graph2D_Bisect (
                     lo <= mid;
                     hi <= mid;
                 end
-                else if ((g < 0) == lo_neg)       // same sign as at lo: keep the top half
+                else if ((g < 0) == lo_neg)       // same sign as lo top half
                     lo <= mid;
                 else                              // otherwise in the bottom half
                     hi <= mid;

@@ -1,33 +1,31 @@
 `timescale 1ns / 1ps
 
-// Biggest multiple of step that is <= value: -5.3 with step 2 gives -6
-// Works like long division (25 clocks).
+// biggest multiple of step <= value
+// long division, 25 clocks
 
 module Tick_Floor (
     input clk,
-    input ce,                          // work only on clocks where ce is high
+    input ce,
     input start,
     input signed [31:0] value,
-    input [31:0] step,                 // always positive
+    input [31:0] step,
     output done,
     output reg signed [31:0] tick = 0
 );
 
-    // states
     localparam IDLE = 0, LOOP = 1, RESULT = 2, FINISH = 3;
 
     reg [1:0] state = IDLE;
     reg [1:0] next_state;
 
-    reg signed [31:0] v = 0;           // saved copy of value
-    reg [31:0] size = 0;               // value without its sign
+    reg signed [31:0] v = 0;
+    reg [31:0] size = 0;
     reg [55:0] total = 0;              // multiple of step built up so far
-    reg [55:0] try = 0;                // step x 2^n being tried
+    reg [55:0] try = 0;
     reg [4:0] n = 0;
 
     assign done = (state == FINISH);
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:    next_state = start ? LOOP : IDLE;
@@ -38,7 +36,6 @@ module Tick_Floor (
         endcase
     end
 
-    // state register and the work in each state
     always @ (posedge clk) if (ce) begin
         state <= next_state;
 
@@ -54,20 +51,20 @@ module Tick_Floor (
             end
 
             LOOP: begin
-                if (total + try <= size)       // does it still fit?
+                if (total + try <= size)
                     total <= total + try;
                 try <= try >> 1;
                 n <= n - 1;
             end
 
             RESULT: begin
-                // total = (size / step, rounded down) x step
+                // total = floor(size / step) x step
                 if (!v[31])
-                    tick <= total[31:0];                    // positive: that is it
+                    tick <= total[31:0];                    // positive that is it
                 else if (total[31:0] == size)
-                    tick <= -total[31:0];                   // negative and exact
+                    tick <= -total[31:0];
                 else
-                    tick <= -(total[31:0] + step);          // negative: one more step down
+                    tick <= -(total[31:0] + step);          // negative one more step down
             end
         endcase
     end

@@ -1,15 +1,13 @@
 `timescale 1ns / 1ps
 
-// Turns the typed tokens of one slot into the engine's step list (shunting-yard).
-// Tokens come from the equation editor (key codes, see calc/model/keys.py); one token every 2 clocks.
-// Each step is {op, value} and goes into the engine's step memory at {slot, n}.
-// A bad formula writes an empty list and reports the token where it went wrong.
+// typed tokens to step list, shunting-yard
+// bad formula empty list, reports position
 
 module Parser (
     input clk,
     input start,
     input [3:0] slot,
-    input hold,                     // stop here until the last step has gone out
+    input hold,                     // wait until the last step leaves
     output busy,
 
     // tokens of the slot being parsed
@@ -38,7 +36,7 @@ module Parser (
     localparam PI = 32'h0003243F, E = 32'h0002B7E1;
 
     localparam IDLE = 0, FETCH = 1, TOK = 2, OPS = 3, CLOSE = 4, FIN = 5, LAST = 6, ERR = 7, ERR2 = 8;
-    // what the last thing was: nothing yet, '(' (or a function), an operator, a value
+    // last thing nothing, '(', operator or value
     localparam P_NONE = 0, P_OPEN = 1, P_OP = 2, P_VAL = 3;
 
     reg [3:0] state = IDLE;
@@ -52,9 +50,9 @@ module Parser (
     wire [7:0] top = st[sp - 1];
 
     reg [7:0] o = 0;                // operator waiting to go on the stack
-    reg o_tok = 0;                  // 1 = it is the token at i, 0 = an implied '*'
+    reg o_tok = 0;                  // token at i or implied '*'
 
-    // number being read: whole part, and the fraction as a sum of digit * 2^56 / 10^k
+    // number being read, whole and fraction
     reg innum = 0, point = 0;
     reg [15:0] whole = 0;
     reg [55:0] frac = 0;
@@ -98,7 +96,7 @@ module Parser (
         endcase
     endfunction
 
-    // the finished number in Q16.16, fraction rounded to the nearest
+    // finished number in Q16.16, rounded
     wire [56:0] fsum = {1'b0, frac} + 57'd549755813888;
     wire [16:0] frac16 = fsum[56:40];
     wire [19:0] wnext = whole * 10 + dig;
@@ -147,6 +145,7 @@ module Parser (
                 end
                 else if (at_end)
                     state <= (prev == P_OP || prev == P_OPEN) ? ERR : FIN;
+                // reading a number
                 else if (is_digit || c == ".") begin
                     if (!innum) begin
                         whole <= 0;
@@ -186,6 +185,7 @@ module Parser (
                     i <= i + 1;
                     state <= FETCH;
                 end
+                // a function or bracket opens here
                 else if (is_func || c == "(") begin
                     if (is_func) begin
                         st[sp] <= 8'h20 + (c - 8'h80);
@@ -204,6 +204,7 @@ module Parser (
                     if (prev != P_VAL) state <= ERR;
                     else state <= CLOSE;
                 end
+                // minus sign in front of a value
                 else if (c == "-" && prev != P_VAL) begin
                     st[sp] <= NEG;
                     sp <= sp + 1;
@@ -224,7 +225,7 @@ module Parser (
                     end
                 end
                 else
-                    state <= ERR;                    // a, b, c, d, t, i and ',' are not used here
+                    state <= ERR;                    // a, b, c, d, t unused
             end
 
             // pop what binds tighter, then push o
@@ -246,7 +247,7 @@ module Parser (
                 end
             end
 
-            // pop back to the '(' and then the function in front of it
+            // pop to the '(', then its function
             CLOSE: begin
                 if (sp == 0 || n >= 62) state <= ERR;
                 else if (top != LPAR) begin

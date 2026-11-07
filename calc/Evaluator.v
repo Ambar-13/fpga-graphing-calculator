@@ -1,9 +1,7 @@
 `timescale 1ns / 1ps
 
-// Runs one step list (a formula in RPN) for given x, y, z and returns value + valid.
-// 8-deep stack, 64 registers for LDR/STR (programs use 0-31, the 3D mode keeps planes in 32-47).
-// Uses the shared Divider and Cordic_Unit.
-// Step = {op[7:0], value[31:0]}, 64 steps per slot; the op codes are in model/steps.py.
+// runs one step list
+// 8-deep stack, 64 registers
 
 module Evaluator (
     input clk,
@@ -86,7 +84,7 @@ module Evaluator (
     reg [5:0] wr_a = 0;
     reg [32:0] wr_d = 0;
 
-    // operands copied out of the stack, and tests on them
+    // operands from the stack and tests
     reg signed [31:0] oa = 0, ob = 0;
     reg oka = 0, okb = 0;
     reg b_int = 0, a_pos = 0, a_zero = 0, b_pos = 0, t_hi = 0, t_lo = 0;
@@ -97,14 +95,14 @@ module Evaluator (
     (* use_dsp = "yes" *) reg signed [32:0] alu = 0;
     reg aok = 0;
 
-    // result: written back to the stack in PUT
+    // result written back in PUT
     reg [2:0] dst = 0;
     reg [3:0] nsp = 0;
     reg [2:0] rsel = 0;
     reg signed [31:0] cval = 0;
     reg cok = 0;
 
-    // multiplier (Q16.16, rounded), result 4 clocks after ma/mb
+    // multiplier, result 4 clocks later
     reg signed [31:0] ma = 0, mb = 0;
     reg signed [63:0] mp1 = 0, mp2 = 0, mrnd = 0;
     reg [1:0] mcnt = 0;
@@ -170,7 +168,7 @@ module Evaluator (
         done <= 0;
         div_start <= 0;
         cor_start <= 0;
-        // one write port for the registers: STR (via wr_*) or the outside when idle
+        // register write STR or the outside
         wr <= 0;
         if (wr)
             rf[wr_a] <= wr_d;
@@ -190,7 +188,7 @@ module Evaluator (
 
             WAIT: state <= PREP;
 
-            // copy the step out of the memory, sort it, pick the value a push would use
+            // copy the step and sort it
             PREP: begin
                 op <= step_q[39:32];
                 ra <= step_q[5:0];
@@ -212,6 +210,7 @@ module Evaluator (
                 state <= DECODE;
             end
 
+            // sort by how many stack values it needs
             DECODE: case (cls)
                 C_PUSH: begin
                     if (sp == 8) begin
@@ -238,6 +237,7 @@ module Evaluator (
                         state <= NEXT;
                     end
                 end
+                // two values off the stack
                 C_TWO: begin
                     if (sp < 2) begin
                         bad <= 1;
@@ -252,6 +252,7 @@ module Evaluator (
                         state <= FLAGS;
                     end
                 end
+                // one value off the stack
                 C_ONE: begin
                     if (sp == 0) begin
                         bad <= 1;
@@ -268,6 +269,7 @@ module Evaluator (
                 default: state <= FINISH;
             endcase
 
+            // facts about the operands
             FLAGS: begin
                 b_int <= (ob[15:0] == 0);
                 a_pos <= (oa > 0);
@@ -282,6 +284,7 @@ module Evaluator (
                 state <= EXEC;
             end
 
+            // run the operation
             EXEC: begin
                 if (!(oka && okb)) give(0, 0);
                 else if (is_alu) begin
@@ -320,6 +323,7 @@ module Evaluator (
                 endcase
             end
 
+            // check the sum fits
             ALU2: begin
                 aok <= (alu >= -33'sd2147483648) && (alu <= 33'sd2147483647);
                 rsel <= R_ALU;
@@ -354,7 +358,7 @@ module Evaluator (
                 end
             endcase
 
-            // power: whole exponents by repeated squaring, others as e^(b ln a)
+            // power squaring or e^(b ln a)
             P_LOOP: begin
                 if (pe == 0) state <= P_END;
                 else if (pe[0]) begin

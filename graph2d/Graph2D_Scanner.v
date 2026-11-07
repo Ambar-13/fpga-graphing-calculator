@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// Goes through the columns and finds roots and crossings
-// Big jumps are ignored (no false roots for 1/x).
+// finds roots and crossings by column
+// big jumps ignored, as in 1/x
 
 module Graph2D_Scanner (
     input clk,
@@ -11,30 +11,25 @@ module Graph2D_Scanner (
     input [2:0] slot_used,
     input roots_on,
     input intersect_on,
-    input [1:0] pair_a,              // the two curves for intersect
+    input [1:0] pair_a,
     input [1:0] pair_b,
-    // sample memory (read)
     output [6:0] raddr,
     input [131:0] rdata,
-    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // marker list
     output add,
     output [67:0] add_data,
     input markers_full,
     output done
 );
 
-    // states
     localparam IDLE = 0, NEXT_JOB = 1, READ = 2, MEM_WAIT = 3, GOT = 4, ROOT_CHECK = 5,
                ROOT_START = 6, ROOT_WAIT = 7, COL_NEXT = 8, FINISH = 9;
 
-    // marker types
     localparam ROOT = 2'd0, CROSS = 2'd3;
 
     reg [3:0] state = IDLE;
@@ -42,7 +37,7 @@ module Graph2D_Scanner (
 
     reg [1:0] job = 0;               // 0 roots, 1 crossings, 2 finished
     reg [2:0] slot = 0;              // function being scanned
-    reg [6:0] c = 0;                 // column
+    reg [6:0] c = 0;
     reg [32:0] w0 = 0, w1 = 0;           // scanned function at c, c-1
     reg [32:0] a0 = 0, a1 = 0;           // f_a at c, c-1
     reg [32:0] b0 = 0, b1 = 0;           // f_b at c, c-1
@@ -50,30 +45,28 @@ module Graph2D_Scanner (
     assign raddr = c;
     assign done = (state == FINISH);
 
-    // pick one function out of the memory row
+    // pick one function from the row
     wire [32:0] mem_slot = (slot == 0) ? rdata[32:0] : (slot == 1) ? rdata[65:33] : rdata[98:66];
     wire [32:0] mem_a    = (pair_a == 0) ? rdata[32:0] : (pair_a == 1) ? rdata[65:33] : rdata[98:66];
     wire [32:0] mem_b    = (pair_b == 0) ? rdata[32:0] : (pair_b == 1) ? rdata[65:33] : rdata[98:66];
 
-    // x of this column and the one before it
+    // x of this column and the last
     wire signed [31:0] c32 = {25'd0, c};
-    // the view does not change during a scan, so these are kept in registers
+    // view values kept in registers
     reg signed [31:0] pixel = 0;
     reg signed [32:0] screen_h = 0, close = 0;
     always @ (posedge clk) begin
         pixel <= 32'd1 << pw_shift;
-        screen_h <= 64 <<< pw_shift;    // jumps bigger than one screen height are not joined
+        screen_h <= 64 <<< pw_shift;    // jumps over one screen are skipped
         close <= 2 <<< pw_shift;        // "close to 0" = within 2 pixels
     end
     wire signed [31:0] x_c = cx + ((c32 - 48) <<< pw_shift);
     wire signed [31:0] x_c1 = x_c - pixel;
 
-    // values as signed numbers
     wire signed [31:0] v0 = w0[31:0], v1 = w1[31:0];
     wire signed [31:0] va0 = a0[31:0], va1 = a1[31:0], vb0 = b0[31:0], vb1 = b1[31:0];
 
-    // changes between columns
-    (* use_dsp = "yes" *) wire signed [32:0] d_now  = v0 - v1;        // c-1 -> c
+    (* use_dsp = "yes" *) wire signed [32:0] d_now  = v0 - v1;
     (* use_dsp = "yes" *) wire signed [32:0] da = va0 - va1;
     (* use_dsp = "yes" *) wire signed [32:0] db = vb0 - vb1;
     wire small_now  = (d_now  < screen_h) && (d_now  > -screen_h);
@@ -84,11 +77,9 @@ module Graph2D_Scanner (
     (* use_dsp = "yes" *) wire signed [32:0] g0 = va0 - vb0;
     (* use_dsp = "yes" *) wire signed [32:0] g1 = va1 - vb1;
 
-    // roots (job 0)
     wire root_ok    = (c >= 1) && w0[32] && w1[32] && small_now;
     wire root_exact = root_ok && (v0 == 0);                         // exactly 0 at this column
     wire root_sign  = root_ok && (v1 != 0) && (v0[31] != v1[31]);   // sign changed
-    // crossings (job 1)
     wire cross_ok    = (c >= 1) && a0[32] && a1[32] && b0[32] && b1[32] && small_a && small_b;
     wire cross_exact = cross_ok && (g0 == 0);
     wire cross_sign  = cross_ok && (g1 != 0) && (g0[32] != g1[32]);
@@ -117,10 +108,8 @@ module Graph2D_Scanner (
     assign add_data = (state == ROOT_CHECK) ? {(job == 1) ? CROSS : ROOT, marker_slot, x_c, (job == 1) ? va0 : 32'd0} :
                                               {(job == 1) ? CROSS : ROOT, marker_slot, bis_x, bis_y};
 
-    // can we do crossings?
     wire pair_ok = intersect_on && (pair_a != pair_b) && slot_used[pair_a] && slot_used[pair_b];
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE: next_state = start ? NEXT_JOB : IDLE;
@@ -129,7 +118,7 @@ module Graph2D_Scanner (
                 if (markers_full)
                     next_state = FINISH;
                 else if (job == 0)
-                    // roots: go through the functions in use, then move to crossings
+                    // roots first, then crossings
                     next_state = (roots_on && slot < 3 && slot_used[slot]) ? READ : NEXT_JOB;
                 else if (job == 1)
                     next_state = pair_ok ? READ : FINISH;
@@ -149,7 +138,6 @@ module Graph2D_Scanner (
         endcase
     end
 
-    // state register and the work in each state
     always @ (posedge clk) begin
         state <= next_state;
 
@@ -165,7 +153,7 @@ module Graph2D_Scanner (
                 c <= 0;
                 if (job == 0) begin
                     if (!roots_on || slot >= 3)
-                        job <= 1;                          // done with roots
+                        job <= 1;
                     else if (!slot_used[slot])
                         slot <= slot + 1;                  // skip an empty slot
                 end
@@ -183,9 +171,9 @@ module Graph2D_Scanner (
             COL_NEXT: begin
                 if (c == 95) begin
                     if (job == 0)
-                        slot <= slot + 1;                  // next function
+                        slot <= slot + 1;
                     else
-                        job <= 2;                          // crossings finished
+                        job <= 2;
                 end
                 else
                     c <= c + 1;

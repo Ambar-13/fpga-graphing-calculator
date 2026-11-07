@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// The right screen's picture: 96 x 64, 8-bit colour numbers, two copies.
-// The drawing unit writes the back copy; the OLED reads the front one; flip swaps them.
+// picture 96 x 64, two copies
+// draw to back, show front, flip swaps
 
 module Picture_Memory (
     input clk,

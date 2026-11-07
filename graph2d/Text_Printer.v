@@ -1,18 +1,18 @@
 `timescale 1ns / 1ps
 
-// Draws a number with up to 2 letters in front, like "x=1.25"
-// two = 1: "x,y" (crossing labels). invalid = 1: "--".
+// draws a number, like "x=1.25"
+// two "x,y", invalid "--"
 
 module Text_Printer (
     input clk,
-    input ce,                          // work only on clocks where ce is high
+    input ce,
     input start,
     input signed [31:0] value,
     input signed [31:0] value2,
     input two,
     input invalid,
-    input [7:0] pre0,                  // first letter, or 0 for none
-    input [7:0] pre1,                  // second letter, or 0 for none
+    input [7:0] pre0,                  // first letter or 0 for none
+    input [7:0] pre1,                  // second letter or 0 for none
     input [1:0] decimals,
     input signed [11:0] x,
     input signed [11:0] y,
@@ -23,7 +23,6 @@ module Text_Printer (
     input signed [11:0] min_x,
     output reg signed [11:0] end_x = 0,
     output reg printed = 0,
-    // drawing unit
     output draw_start,
     output [2:0] draw_cmd,
     output signed [11:0] draw_x0,
@@ -37,7 +36,6 @@ module Text_Printer (
     output done
 );
 
-    // states
     localparam IDLE = 0, CONVERT_A = 1, WAIT_A = 2, CONVERT_B = 3, WAIT_B = 4, PLACE = 5, BOX = 6,
                CHARS = 7, FINISH = 8;
 
@@ -56,7 +54,6 @@ module Text_Printer (
     reg signed [11:0] px = 0, py = 0, minx = 0;
     reg [7:0] col = 0;
 
-    // the text
     reg [79:0] text_a = 0, text_b = 0;     // characters of the two numbers
     reg [3:0] len_a = 0, len_b = 0;
     reg [1:0] npre = 0;                    // how many letters before the number
@@ -110,7 +107,7 @@ module Text_Printer (
             8: char_b = text_b[71:64];
             default: char_b = text_b[79:72];
         endcase
-        // letters first, then number A, then a comma, then number B
+        // letters, number A, comma, number B
         if (i < npre)
             ch = (i == 0) ? ((p0 != 0) ? p0 : p1) : p1;
         else if (j < len_a)
@@ -122,10 +119,10 @@ module Text_Printer (
     end
 
     // where does the text start?
-    // (kept in registers: PLACE comes three clocks after the text is ready, so these have settled)
+    // kept in registers, settled before PLACE
     wire [1:0] n_letters = ((p0 != 0) ? 1 : 0) + ((p1 != 0) ? 1 : 0);
     reg [3:0] n_chars = 0;
-    reg signed [11:0] w = 0, place_x = 0;                   // width in pixels (5 x 7 font, 6 apart)
+    reg signed [11:0] w = 0, place_x = 0;                   // width in pixels, 6 per character
     wire signed [11:0] start_x = (al == 1) ? px - (w >>> 1) : (al == 2) ? px - w : px;
     always @ (posedge clk) begin
         n_chars <= n_letters + len_a + (is_two ? len_b + 1 : 0);
@@ -134,7 +131,6 @@ module Text_Printer (
         place_x <= (start_x < 0) ? 0 : (start_x > 96 - w) ? 96 - w : start_x;
     end
 
-    // drawing
     wire box_go = (state == BOX) && !draw_busy;
     wire char_go = (state == CHARS) && (i != total) && !draw_busy;
     assign draw_start = box_go || char_go;
@@ -146,7 +142,6 @@ module Text_Printer (
     assign draw_colour = (state == BOX) ? WHITE : col;
     assign draw_char = ch;
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:      next_state = start ? (invalid ? PLACE : CONVERT_A) : IDLE;
@@ -156,7 +151,7 @@ module Text_Printer (
             WAIT_B:    next_state = conv_done ? PLACE : WAIT_B;
             PLACE: begin
                 if (use_check && place_x < minx)
-                    next_state = FINISH;               // would overlap: leave it out
+                    next_state = FINISH;               // would overlap leave it out
                 else
                     next_state = use_box ? BOX : CHARS;
             end
@@ -167,7 +162,6 @@ module Text_Printer (
         endcase
     end
 
-    // state register and the work in each state
     always @ (posedge clk) if (ce) begin
         state <= next_state;
 
@@ -210,6 +204,7 @@ module Text_Printer (
                 end
             end
 
+            // work out where the text goes
             PLACE: begin
                 npre <= n_letters;
                 total <= n_chars;

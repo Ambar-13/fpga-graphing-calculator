@@ -1,14 +1,12 @@
 `timescale 1ns / 1ps
 
-// The maths part of 2D mode
-// Runs 3 submachines in order: Sampler, Scanner, Trace.
-// Full = 0: only Trace runs.
+// runs Sampler, Scanner, then Trace
+// full = 0 only Trace runs
 
 module Graph2D_Analyser (
     input clk,
     input start,
-    input full,                      // 1: do everything   0: only the trace
-    // settings (Graph2D_Mode keeps these steady while busy)
+    input full,                      // 1 do everything 0 only the trace
     input signed [31:0] cx,
     input signed [31:0] cy,
     input [4:0] pw_shift,
@@ -21,14 +19,12 @@ module Graph2D_Analyser (
     input tangent_on,
     input [6:0] trace_col,
     input [1:0] trace_slot,
-    // evaluator
     output eval_start,
     output [1:0] eval_slot,
     output signed [31:0] eval_x,
     input signed [31:0] eval_value,
     input eval_valid,
     input eval_done,
-    // sample memory
     output [6:0] smp_waddr,
     output [2:0] smp_we,
     output [32:0] smp_wdata,
@@ -43,7 +39,6 @@ module Graph2D_Analyser (
     output [67:0] mk_data_a,
     input [4:0] mk_rd_b,
     output [67:0] mk_data_b,
-    // results
     output trace_valid,
     output signed [31:0] trace_x,
     output signed [31:0] trace_y,
@@ -53,7 +48,6 @@ module Graph2D_Analyser (
     output done
 );
 
-    // states
     localparam IDLE = 0, SAMPLE_START = 1, SAMPLE_WAIT = 2, SCAN_START = 3, SCAN_WAIT = 4,
                TRACE_START = 5, TRACE_WAIT = 6, FINISH = 7;
 
@@ -63,7 +57,7 @@ module Graph2D_Analyser (
     assign busy = (state != IDLE);
     assign done = (state == FINISH);
 
-    // 1. sampler
+    // sampler first
     wire smp_eval_start, smp_done;
     wire [1:0] smp_eval_slot;
     wire signed [31:0] smp_eval_x;
@@ -77,7 +71,7 @@ module Graph2D_Analyser (
         .done(smp_done)
         );
 
-    // 2. scanner, with the marker list
+    // then the scanner and marker list
     wire scan_eval_start, scan_done, mk_add, mk_full;
     wire [1:0] scan_eval_slot;
     wire signed [31:0] scan_eval_x;
@@ -101,7 +95,7 @@ module Graph2D_Analyser (
         .read_b(mk_rd_b), .data_b(mk_data_b)
         );
 
-    // 3. trace
+    // then the trace
     wire tr_eval_start, tr_done;
     wire [1:0] tr_eval_slot;
     wire signed [31:0] tr_eval_x;
@@ -115,7 +109,7 @@ module Graph2D_Analyser (
         .slope(slope), .slope_valid(slope_valid)
         );
 
-    // the evaluator goes to whichever submachine is running
+    // evaluator goes to the running machine
     assign eval_start = (state == SAMPLE_WAIT) ? smp_eval_start :
                         (state == SCAN_WAIT)   ? scan_eval_start :
                         (state == TRACE_WAIT)  ? tr_eval_start : 1'b0;
@@ -124,7 +118,6 @@ module Graph2D_Analyser (
     assign eval_x     = (state == SAMPLE_WAIT) ? smp_eval_x :
                         (state == SCAN_WAIT)   ? scan_eval_x : tr_eval_x;
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:         next_state = start ? (full ? SAMPLE_START : TRACE_START) : IDLE;
@@ -139,7 +132,6 @@ module Graph2D_Analyser (
         endcase
     end
 
-    // state register
     always @ (posedge clk) begin
         state <= next_state;
     end

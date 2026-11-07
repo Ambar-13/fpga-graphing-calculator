@@ -53,7 +53,6 @@ Switches:
 | Switch | Does |
 |---|---|
 | `sw[14]` | 3D, down for 2D |
-| `sw[11]` | menu preview of the current mode |
 | `sw[10]` | up = mouse in the USB port, down = keyboard |
 | `sw[13]` | degrees instead of radians |
 | `sw[12]` | 2D: up and down zoom |
@@ -108,8 +107,8 @@ one token and includes its `(`); `01` `02` `08` `0C` `0D` left, right, delete, c
 `A1`-`A4` 3D tools; `E0`-`E7` 2D tools (trace, roots, crossings, tangent, preset, clear,
 reset view).
 
-**Slots**: 0-2 = 2D f1-f3, 3-6 = 3D s1-s4, 7-8 = complex z1, z2. Step memory slot 7 is the 3D menu
-preview and 8-15 are built-in programs; the parser writes slots 0-6.
+**Slots**: 0-2 = 2D f1-f3, 3-6 = 3D s1-s4. Step memory 8-15 are built-in programs; the parser
+writes slots 0-6.
 
 **Evaluate a formula**: pulse `ev_start` with `ev_slot` and `ev_x/y/z`, wait for `ev_done`, read
 `ev_value` and `ev_valid`. About 50-500 clocks.

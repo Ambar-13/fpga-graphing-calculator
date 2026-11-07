@@ -1,7 +1,7 @@
-# Step-list format and a parser from formula text to steps (for the built-in programs
-# and the presets).
-# A step is 40 bits: {op[7:0], value[31:0]}. One slot holds up to 64 steps.
+# step format and a parser from text to steps
+# a step is {op, value} and a slot holds 64
 
+# op codes, same as the Evaluator
 OPS = {
     'END': 0x00, 'NUM': 0x01, 'X': 0x02, 'Y': 0x03, 'Z': 0x04, 'ANS': 0x05,
     'LDR': 0x06, 'STR': 0x07,
@@ -16,8 +16,8 @@ STACK = 8
 SLOT_LEN = 64
 
 
+# decimal text to Q16.16, rounded
 def num(text):
-    """decimal text to Q16.16, rounded"""
     if '.' in text:
         a, b = text.split('.')
     else:
@@ -28,8 +28,7 @@ def num(text):
     return v
 
 
-# ---------------- parser ----------------
-
+# split the text into numbers, names and signs
 def tokens(text):
     out, i = [], 0
     t = text.replace(' ', '').lower()
@@ -54,6 +53,7 @@ def tokens(text):
             elif t.startswith('ans', i):
                 out.append(('var', 'ans'))
                 i += 3
+            # r0 to r63 are the engine registers
             elif t.startswith('r', i) and i + 1 < len(t) and t[i + 1].isdigit():
                 j = i + 1
                 while j < len(t) and t[j].isdigit():
@@ -74,14 +74,15 @@ def tokens(text):
     return out
 
 
+# operator strength
 PREC = {'=': 0, '+': 1, '-': 1, '*': 2, '/': 2, 'neg': 3, '^': 4}
 OPNAME = {'+': 'ADD', '-': 'SUB', '*': 'MUL', '/': 'DIV', '^': 'POW', 'neg': 'NEG', '=': 'EQ'}
 
 
+# text to a step list ending in END, shunting-yard
 def parse(text):
-    """infix text to a step list [(op, value), ...] ending in END (shunting-yard)"""
     toks = tokens(text)
-    # implicit multiplication: 2x, x(...), )(, 2sin(x)
+    # put in the * for 2x and 2sin(x)
     fixed = []
     for k, tok in enumerate(toks):
         if fixed:
@@ -110,6 +111,7 @@ def parse(text):
             st.append(('fn', v))
         elif v == '(':
             st.append(('op', '('))
+        # close back to the bracket, then its function
         elif v == ')':
             while st and st[-1] != ('op', '('):
                 out.append(_pop(st))
@@ -123,7 +125,7 @@ def parse(text):
             unary = o == '-' and (prev is None or prev in (('op', '('), ('op', '='))
                                   or (prev[0] == 'op' and prev[1] in '+-*/^'))
             if unary:
-                st.append(('op', 'neg'))     # prefix: nothing to pop yet
+                st.append(('op', 'neg'))     # nothing to pop yet
                 prev = tok
                 continue
             elif o == '+' and (prev is None or prev == ('op', '(')):
@@ -152,6 +154,7 @@ def _pop(st):
     return (OPNAME[v], 0)
 
 
+# one step as a 40-bit number
 def word(step):
     op, v = step
     return (OPS[op] << 32) | (v & 0xFFFFFFFF)

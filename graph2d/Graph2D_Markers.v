@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 
-// List of points found (up to 24)
-// Each marker = {type, slot, x, y}, type: 0 root, 1 max, 2 min, 3 crossing
+// list of points found, up to 24
+// marker = {type, slot, x, y}
 
 module Graph2D_Markers (
     input clk,
@@ -10,7 +10,7 @@ module Graph2D_Markers (
     input [67:0] add_data,
     output reg [4:0] count = 0,
     output full,
-    // two read ports (renderer and info panel)
+    // two read ports
     input [4:0] read_a,
     output [67:0] data_a,
     input [4:0] read_b,

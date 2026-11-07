@@ -1,10 +1,10 @@
-// Shared constants. Internal layout markers NEVER go to the graph parser.
+// shared constants
 `define FRAC 8'hF0
 `define BAR  8'hF1
 `define FEND 8'hF2
 `define POWER 8'hF3
 `define PEND 8'hF4
-// Keyboard commands: ASCII printable characters otherwise.
+// keyboard commands, others are ASCII
 `define LEFT 8'h01
 `define RIGHT 8'h02
 `define UP 8'h03

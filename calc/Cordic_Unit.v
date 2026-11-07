@@ -1,19 +1,13 @@
 `timescale 1ns / 1ps
 
-// CORDIC for the engine. Q16.16 in and out, Q2.30 inside.
-//   mode 0 sin/cos     r0 = sin a, r1 = cos a (s30/c30 = full precision, for tan)
-//   mode 1 exp         r0 = e^a, r1 = sinh a, r2 = cosh a
-//   mode 2 ln          r0 = ln a
-//   mode 3 sqrt        r0 = sqrt a
-//   mode 4 polar       r0 = |a + ib|, r1 = arg(a + ib)
-// deg = 1 takes the sin/cos angle and gives the polar angle in degrees.
-// Range reduction first, so every input works, then 24 (circular) or 26 (hyperbolic) steps.
+// CORDIC, Q16.16 outside, Q2.30 inside
+// sin cos exp ln sqrt and polar
 
 module Cordic_Unit (
     input clk,
     input start,
     input [2:0] mode,
-    input deg,
+    input deg,                  // 1 for degrees
     input signed [31:0] a, b,
     output reg signed [31:0] r0 = 0,
     output reg signed [31:0] r1 = 0,
@@ -50,10 +44,10 @@ module Cordic_Unit (
     reg a_big = 0, a_small = 0, a_neg = 0, a_zero = 0, b_zero = 0;
     assign busy = (state != IDLE);
 
-    // one shared multiplier, result two clocks after ma/mb are set
+    // shared multiplier, two clocks
     reg signed [35:0] ma = 0;
     reg signed [47:0] mb = 0;
-    reg signed [67:0] p1 = 0, p2 = 0;      // every product used fits in 68 bits
+    reg signed [67:0] p1 = 0, p2 = 0;      // products fit in 68 bits
     reg [1:0] mcnt = 0;
     always @ (posedge clk) begin
         p1 <= ma * mb;
@@ -65,18 +59,18 @@ module Cordic_Unit (
     reg signed [35:0] lx = 0, ly = 0, lz = 0;
     reg ld = 0, run = 0, hyp = 0;
     reg [5:0] nxt = 0;
-    reg vec = 0;                  // 1 = vectoring (drive y to 0), 0 = rotation (drive z to 0)
+    reg vec = 0;                  // 1 vectoring, 0 rotation
     reg [4:0] j = 0;
-    reg signed [17:0] k = 0;      // quadrant count, or n for exp
-    reg signed [6:0] sh = 0;      // exponent / shift kept for the last step
+    reg signed [17:0] k = 0;      // quadrant count or n for exp
+    reg signed [6:0] sh = 0;      // exponent or shift for last step
     reg signed [49:0] pp = 0, mm = 0;
-    reg signed [51:0] f0 = 0, f1 = 0, f2 = 0;   // results before the range check
+    reg signed [51:0] f0 = 0, f1 = 0, f2 = 0;   // results before range check
     reg [2:0] fmask = 0;
-    reg signed [51:0] g = 0;       // ln / sqrt / polar result before the range check
+    reg signed [51:0] g = 0;       // result before range check
     reg signed [51:0] fsel = 0;
     reg ok0 = 0, ok1 = 0, ok2 = 0;
     reg [5:0] rs = 0;
-    reg [4:0] ksh = 0;    // bits left to shift for the exp scaling
+    reg [4:0] ksh = 0;    // bits left for exp scaling
     reg kneg = 0;
 
     // tables
@@ -96,8 +90,8 @@ module Cordic_Unit (
             default: atanh_t = 32'd1 << (30 - i);
         endcase
     endfunction
-    // hyperbolic step j -> shift i (4 and 13 are done twice)
-    // shift and angle for the current step, set one clock ahead
+    // hyperbolic shifts, 4 and 13 twice
+    // shift and angle, one clock ahead
     reg [4:0] si = 0, sn = 0;
     reg signed [35:0] at = 0;
     wire [4:0] jn = j + 1;
@@ -130,7 +124,7 @@ module Cordic_Unit (
         end
     endfunction
 
-    // input scaling for ln, sqrt and polar, spread over PRE1-PRE3
+    // input scaling over PRE1-PRE3
     reg [31:0] amag = 0, bmag = 0;
     reg [4:0] am = 0;
     reg [32:0] big = 0;
@@ -139,10 +133,10 @@ module Cordic_Unit (
     reg signed [35:0] ux = 0, uy = 0;
     reg [5:0] scnt = 0;
     reg sright = 0;
-    wire [51:0] r52 = {ain[21:0], 30'd0} - p2[51:0] + (52'd1 << 15);   // low bits of (a << 30) - p2 + 2^15
+    wire [51:0] r52 = {ain[21:0], 30'd0} - p2[51:0] + (52'd1 << 15);   // low bits for the rounding
 
-    // the CORDIC steps themselves: load, or one step every two clocks while run is high
-    // (ph 0: shift, ph 1: add)
+    // CORDIC steps, one every two clocks
+    // ph 0 shift, ph 1 add
     reg ph = 0;
     reg signed [35:0] xsr = 0, ysr = 0;
     reg dr = 0;
@@ -182,6 +176,7 @@ module Cordic_Unit (
                 state <= CHECK0;
             end
 
+            // look at the input first
             CHECK0: begin
                 a_big <= (ain > EXP_LIM);
                 a_small <= (ain < -EXP_LIM);
@@ -191,6 +186,7 @@ module Cordic_Unit (
                 state <= CHECK;
             end
 
+            // bad inputs stop here
             CHECK: begin
                 v0 <= 0; v1 <= 0; v2 <= 0;
                 r0 <= 0; r1 <= 0; r2 <= 0;
@@ -273,7 +269,7 @@ module Cordic_Unit (
                 state <= PRE4;
             end
             PRE4: begin
-                // shift the inputs one bit per clock (ln/sqrt: left by sc; polar: by ps either way)
+                // shift inputs one bit per clock
                 if (md == 4) begin
                     ux <= {{4{ain[31]}}, ain};
                     uy <= {{4{bin[31]}}, bin};
@@ -312,7 +308,7 @@ module Cordic_Unit (
                     si <= 1; at <= 36'sd589812981;
                 end
                 else begin
-                    // polar: turn by pi if the point is on the left
+                    // polar turn by pi if left
                     lx <= ux[35] ? -ux : ux;
                     ly <= ux[35] ? -uy : uy;
                     lz <= !ux[35] ? 36'sd0 : (!uy[35] ? PI30 : -PI30);
@@ -336,12 +332,12 @@ module Cordic_Unit (
             end
             SC_R: begin
                 if (dg) begin
-                    ma <= ain - $signed(p2[35:0]);     // remainder in degrees (exact)
+                    ma <= ain - $signed(p2[35:0]);     // remainder in degrees
                     mb <= DEG2RAD32;
                     mcnt <= 0; after <= SC_Z; state <= MWAIT;
                 end
                 else begin
-                    lz <= $signed(r52[51:16]);          // ((a << 30) - p2 + 2^15) >> 16
+                    lz <= $signed(r52[51:16]);          // reduced angle, rounded
                     lx <= K30;
                     ly <= 0;
                     vec <= 0;
@@ -357,10 +353,10 @@ module Cordic_Unit (
                 vec <= 0;
                 j <= 0;
                 state <= LOADW; nxt <= ITER_C; hyp <= 0; ld <= 1;
-                    si <= 0; at <= 36'sd843314857;
+                si <= 0; at <= 36'sd843314857;
             end
 
-            // circular steps (sin/cos rotation, polar vectoring)
+            // circular steps
             ITER_C: begin
                 ph <= !ph;
                 if (!ph) sn <= jn;
@@ -396,7 +392,7 @@ module Cordic_Unit (
                 state <= nxt;
             end
 
-            SC_POST: begin            // pick sin and cos for the quadrant, round next clock
+            SC_POST: begin            // pick sin, cos for the quadrant
                 case (k[1:0])
                     0: begin s30 <= y; c30 <= x; end
                     1: begin s30 <= x; c30 <= -y; end
@@ -512,8 +508,8 @@ module Cordic_Unit (
             end
             PO_P4: state <= (rs != 0) ? RD1 : FIT;
 
-            // round f0 off by rs bits
-            // round g off by rs bits, one bit per clock: ((g >> (rs-1)) + 1) >> 1
+            // round f0 by rs bits
+            // round g, one bit per clock
             RD1: begin
                 if (rs > 1) begin
                     g <= g >>> 1;
@@ -544,7 +540,7 @@ module Cordic_Unit (
             end
 
             FINISH: begin
-                // a failed polar magnitude makes both outputs invalid
+                // bad polar length both outputs invalid
                 if (md == 4 && !v0) begin
                     v1 <= 0;
                     r0 <= 0;

@@ -3,26 +3,12 @@
 //////////////////////////////////////////////////////////////////////////////////
 //  FILL IN THE FOLLOWING INFORMATION:
 //  STUDENT A NAME: Ambar
-//  STUDENT B NAME:
-//  STUDENT C NAME:
-//  STUDENT D NAME:
+//  STUDENT B NAME: Natarajan
+//  STUDENT C NAME: Nilana
+//  STUDENT D NAME: Atharva
 //////////////////////////////////////////////////////////////////////////////////
 
-// The whole calculator on one board: USB keyboard, typing OLED on JA, graph OLED on JC.
-// Both screens are always on. A good formula hands the keys to the graph, Esc swaps them, and
-// typing takes them back to the formula.
-// Typing: F1-F3 pick a 2D curve, F4-F7 a 3D shape, Enter draws, F8 and the buttons use the toolbar.
-// Graph, keys or buttons: arrows move, + and - zoom, Enter selects.
-//   sw[14] 3D mode, else 2D mode.   sw[11] the menu preview of that mode.
-//   sw[13] degrees.
-//   2D: sw[12] up/down zoom; flip sw[0] trace, sw[1] roots, sw[2] intersect, sw[3] tangent,
-//       sw[5] reset view, sw[6] clear tools.
-//   3D: Enter reset view; flip sw[0] spin, sw[2] intersections, sw[5] range box;
-//       sw[3] arrows pan instead, sw[4] up/down zoom instead.
-//   sw[10] up = mouse in the USB port, down = keyboard. Flip it after swapping them; the typing stays.
-//   Mouse: 2D moves the trace, click picks a curve, drag moves the graph, wheel zooms.
-//          3D drag turns, right drag moves along the floor, wheel zooms.
-// Most of it runs at 50 MHz (clk / 2); the mouse at 100 MHz.
+// main logic 50 MHz, mouse 100 MHz
 
 module My_Top_Module (
     input clk,
@@ -49,7 +35,7 @@ module My_Top_Module (
         tcnt <= (tcnt == 20'd833332) ? 0 : tcnt + 1;
     end
 
-    // buttons are read at 60 Hz (that is the debounce); switches through two flip-flops
+    // buttons sampled at 60 Hz
     reg [4:0] b1 = 0, b2 = 0, bt = 0, bt_d = 0;        // {C, U, D, L, R}
     reg [15:0] s1 = 0, s2 = 0, s3 = 0;
     always @ (posedge sclk) begin
@@ -65,16 +51,15 @@ module My_Top_Module (
     reg [1:0] want_mode = M_2D;
     reg [1:0] mode = M_2D;
     wire g2_busy, g3_busy;
-    // a mode lets go of the engine and the drawing unit only when it is idle
+    // change mode only when idle
     always @ (posedge sclk)
         if (want_mode != mode && !(mode == M_2D && g2_busy) && !(mode == M_3D && g3_busy))
             mode <= want_mode;
     wire is2 = (mode == M_2D), is3 = (mode == M_3D);
-    wire pre = s2[11];
 
     wire mouse_on = s2[10];                  // what is in the USB port
 
-    // both screens stay on; show_graph says which one the keys work on
+    // show_graph which screen gets keys
     reg show_graph = 0;
     wire [12:0] pix;
     wire [6:0] x = pix % 96;
@@ -100,7 +85,7 @@ module My_Top_Module (
         else if (k_valid && !k_eaten) show_graph <= 0;
         else if (p_done && !p_bad) show_graph <= 1;
         else if (flip[10]) show_graph <= s2[10];
-        else if (flip[14] || flip[11] || flip[6:0] != 0) show_graph <= 1;
+        else if (flip[14] || flip[6:0] != 0) show_graph <= 1;
 
     // mouse
     wire [7:0] m_px;
@@ -115,7 +100,7 @@ module My_Top_Module (
         .screen_x({1'b0, x}), .screen_y(y),
         .is_part_of_cursor(cur_on), .cursor_color(cur_col));
 
-    // each mouse report flips a bit; the 50 MHz side sees the flip and reads the (now steady) position
+    // each mouse report flips a bit
     reg ev_t = 0;
     reg [3:0] wz = 0;
     always @ (posedge clk) if (m_ev) begin ev_t <= ~ev_t; wz <= m_pz; end
@@ -142,12 +127,12 @@ module My_Top_Module (
         end
     end
 
-    // the switches pick the mode, and a new formula shows its own graph
+    // switches or a new formula pick mode
     always @ (posedge sclk)
         if (flip[14]) want_mode <= s2[14] ? M_3D : M_2D;
         else if (p_done && !p_bad) want_mode <= (done_slot < 3) ? M_2D : M_3D;
 
-    // keys on the graph, joined with the buttons. A held arrow steps about 8 times a second.
+    // keys and buttons on the graph
     reg [3:0] arrows_d = 0;
     reg [2:0] rep = 0;
     always @ (posedge sclk) begin
@@ -205,7 +190,7 @@ module My_Top_Module (
         .aux_r0(aux_r0), .aux_r1(aux_r1), .aux_r2(aux_r2), .aux_v0(aux_v0), .aux_v1(aux_v1), .aux_v2(aux_v2),
         .aux_done(aux_done), .busy(ebusy));
 
-    // which of f1, f2, f3 have a formula, and a redraw when one changes
+    // which curves have formulas
     reg [2:0] f_used = 0;
     reg f_redraw = 0;
     always @ (posedge sclk) begin
@@ -217,7 +202,7 @@ module My_Top_Module (
     end
 
     // 2D mode
-    // tool keys from switch flips (placeholder codes, as in Graph2D_Mode)
+    // tool keys from switch flips
     reg k2_valid = 0;
     reg [7:0] k2_code = 0;
     always @ (posedge sclk) begin
@@ -235,7 +220,7 @@ module My_Top_Module (
     wire [67:0] g2_id;
     wire [4:0] g2_vs;
     wire d_busy;
-    Graph2D_Mode g2 (.clk(sclk), .reset(1'b0), .active(is2 && !pre), .preview_on(is2 && pre),
+    Graph2D_Mode g2 (.clk(sclk), .reset(1'b0), .active(is2),
         .redraw(f_redraw), .slot_used(f_used),
         .key_code(k2_code), .key_valid(k2_valid),
         .btn_up(is2 && (step[3] || zoom_in)), .btn_down(is2 && (step[2] || zoom_out)), .btn_left(is2 && step[1]),
@@ -253,7 +238,7 @@ module My_Top_Module (
         .set_view(1'b0), .set_cx(32'sd0), .set_cy(32'sd0), .set_shift(5'd0),
         .view_cx(g2_vx), .view_cy(g2_vy), .view_shift(g2_vs));
 
-    // 2D commands go through one register on the way to the drawing unit
+    // 2D commands, one register stage
     reg q2_go = 0;
     reg [2:0] q2_cmd = 0;
     reg signed [11:0] q2_x0 = 0, q2_y0 = 0, q2_x1 = 0, q2_y1 = 0;
@@ -303,7 +288,7 @@ module My_Top_Module (
     wire [7:0] d3_col, yaw, pitch;
     wire [6:0] d3_ch;
     wire [3:0] slots_on;
-    Graph3D g3 (.clk(sclk), .active(is3 && !pre), .preview(is3 && pre), .tick(tick),
+    Graph3D g3 (.clk(sclk), .active(is3), .tick(tick),
         .slot_ready(p_done), .ready_slot(done_slot),
         .btn_l(held[1] && turn && is3), .btn_r(held[0] && turn && is3), .btn_u(held[3] && turn && is3),
         .btn_d(held[2] && turn && is3),
@@ -323,7 +308,7 @@ module My_Top_Module (
         .building(building), .busy(g3_busy),
         .view_yaw(yaw), .view_pitch(pitch), .slots_on(slots_on));
 
-    // drawing unit and the right screen's picture
+    // drawing unit and picture
     wire we;
     wire [12:0] wa;
     wire [7:0] wd;
@@ -359,7 +344,7 @@ module My_Top_Module (
     reg [7:0] por = 0;
     always @ (posedge clk6p25m) if (por != 8'hFF) por <= por + 1;
 
-    // same clock and reset, so the two drivers run in step and pix works for both
+    // both drivers run in step
     Oled_Display oled_graph (.clk(clk6p25m), .reset(por != 8'hFF),
         .frame_begin(frame_begin), .sending_pixels(), .sample_pixel(),
         .pixel_index(pix), .pixel_data(palette[graph_px]),
@@ -373,13 +358,13 @@ module My_Top_Module (
     assign JA[2] = 1'b0;
 
     // LEDs and 7-segment
-    reg [22:0] bhold = 0;                   // keeps LED 0 on a moment after a 3D build
+    reg [22:0] bhold = 0;                   // LED 0 stays on briefly
     always @ (posedge sclk) bhold <= building ? 23'h7FFFFF : (bhold != 0) ? bhold - 1 : 0;
-    reg last_bad = 0;                       // the last formula parsed had an error
+    reg last_bad = 0;                       // last formula had an error
     always @ (posedge sclk) if (p_done) last_bad <= p_bad;
     assign led = typing ? k_led : {mode, 3'd0, last_bad, f_used, 1'b0, g2_tools, d_busy, building || bhold != 0};
 
-    // "2d" or "3d" for the mode, "Ed" while typing
+    // "2d", "3d" or "Ed"
     reg [17:0] refresh = 0;
     always @ (posedge sclk) begin
         refresh <= refresh + 1;

@@ -1,12 +1,7 @@
 `timescale 1ns / 1ps
 
-// The one drawing unit for the right screen. Every mode sends it commands:
-//   0 clear (colour, and the depth buffer if use_depth)   1 pixel      2 line (optional depth)
-//   3 filled triangle (optional depth test, optional clip)  4 filled rectangle
-//   5 character (5x7, from the font table)                  6 flip (show what was drawn)
-// Depth: larger d = further away; a pixel is drawn only if nearer than what is there.
-// Clip: k is interpolated across the triangle and pixels with |k| > klim are dropped
-// (3D uses it to cut surfaces at the box walls). d and k are Q8.8.
+// drawing unit, all modes use it
+// depth larger d is further away
 
 module Draw_Unit (
     input clk,
@@ -68,13 +63,13 @@ module Draw_Unit (
         if (zwe) zb[zwa] <= zwd;
     end
 
-    // pixel pipeline: p1 (depth being read) -> p2 (compare and write)
+    // pixel pipeline read depth, compare, write
     reg p1 = 0, p2 = 0;
     reg [12:0] a1 = 0, a2 = 0;
-    reg signed [23:0] dp1 = 0, dp2 = 0;      // depth and k are kept to 24 bits (saturated): the
-    reg signed [23:0] kp1 = 0;               // tests against the 16-bit buffer and klim come out the same
+    reg signed [23:0] dp1 = 0, dp2 = 0;      // depth and k kept to 24 bits
+    reg signed [23:0] kp1 = 0;
     reg ok1 = 1, ok2 = 1;
-    reg pv = 0;                                 // candidate from the loops this clock
+    reg pv = 0;                                 // candidate pixel this clock
     reg [12:0] pa = 0;
     reg signed [23:0] pd = 0, pk = 0;
 
@@ -83,11 +78,11 @@ module Draw_Unit (
     reg signed [11:0] lo01 = 0, lo2 = 0, hi01 = 0, hi2 = 0, ylo01 = 0, ylo2 = 0, yhi01 = 0, yhi2 = 0;
     reg signed [24:0] area = 0;
     reg signed [12:0] ea0 = 0, ea1 = 0, ea2 = 0, eb0 = 0, eb1 = 0, eb2 = 0;
-    (* use_dsp = "yes" *) reg signed [26:0] e0 = 0, e1 = 0, e2 = 0;    // edge sums, stepped every pixel
+    (* use_dsp = "yes" *) reg signed [26:0] e0 = 0, e1 = 0, e2 = 0;    // edge sums
     reg signed [26:0] r0 = 0, r1 = 0, r2 = 0;
     reg signed [31:0] inv = 0;
     reg signed [55:0] ddx = 0, ddy = 0, dkx = 0, dky = 0, dz = 0, kz = 0, dzr = 0, kzr = 0;
-    // products for the setup, a batch at a time: opa x opb -> DR, operands picked by phase and number
+    // setup products, opa x opb -> DR
     reg signed [63:0] DR [0:7];
     reg [3:0] bn = 0, bc = 0;
     reg [4:0] bret = 0;
@@ -98,7 +93,7 @@ module Draw_Unit (
     wire signed [63:0] drd = DR[{bi[1:0], 1'b0}] - DR[{bi[1:0], 1'b1}];
     always @ (*) begin
         case (bph)
-            0: case (bi)      // twice the area, then each edge at (xmin, ymin)
+            0: case (bi)      // twice the area, then each edge
                 0: begin opa = bx - ax;   opb = cy - ay; end
                 1: begin opa = cx - ax;   opb = by - ay; end
                 2: begin opa = xmin - ax; opb = by - ay; end
@@ -108,7 +103,7 @@ module Draw_Unit (
                 6: begin opa = xmin - cx; opb = ay - cy; end
                 default: begin opa = ymin - cy; opb = cx - ax; end
             endcase
-            1: begin          // gradient numerators for depth (0-3) and clip (4-7)
+            1: begin          // numerators for depth and clip
                 opa = bi[2] ? ((bi[1:0] == 0 || bi[1:0] == 3) ? kb - ka : kc - ka)
                             : ((bi[1:0] == 0 || bi[1:0] == 3) ? db - da : dc - da);
                 case (bi[1:0])
@@ -129,8 +124,7 @@ module Draw_Unit (
         endcase
     end
 
-
-    // one 40 x 32 multiplier for the setup, result 3 clocks later
+    // 40 x 32 multiplier, 3 clocks later
     reg signed [39:0] ma = 0;
     reg signed [31:0] mb = 0;
     reg signed [71:0] mp = 0, mq = 0;
@@ -164,7 +158,7 @@ module Draw_Unit (
     // line
     reg signed [11:0] lx = 0, ly = 0;
     reg signed [12:0] ldx = 0, ldy = 0;
-    reg signed [14:0] err = 0;          // a line far off screen needs the room: 13 bits overflow and it never ends
+    reg signed [14:0] err = 0;          // 13 bits overflowed on far lines
     reg signed [1:0] lsx = 0, lsy = 0;
     reg signed [55:0] dl = 0, ddl = 0;
     wire signed [15:0] e2x = {err, 1'b0};
@@ -214,7 +208,7 @@ module Draw_Unit (
                 clp <= use_clip && (cmd == 3);
                 case (cmd)
                     0: begin ca <= 0; dep <= use_depth; state <= CLR; end
-                    1: state <= R0;          // a pixel is a 1 x 1 rectangle
+                    1: state <= R0;          // a pixel is a small rectangle
                     2: state <= L0;
                     3: state <= T0;
                     4: state <= R0;
@@ -231,16 +225,16 @@ module Draw_Unit (
                 if (ca == 6143) state <= IDLE;
             end
 
-            // rectangle (and single pixel): clip, then scan
+            // rectangle and pixel clip, then scan
             R0: begin
                 if (c == 1) begin
                     bx <= ax;
                     by <= ay;
                 end
-                state <= T1;     // reuse the triangle's clipping/scan states with "in_tri" forced on
+                state <= T1;     // reuse the triangle scan
             end
 
-            // character: 5 columns x 7 rows from the font
+            // character 5 x 7 from font
             CH0: begin
                 font_addr <= {chr_, 2'd0} + chr_ + gc;
                 gr <= 0;
@@ -323,7 +317,7 @@ module Draw_Unit (
                     ymax <= min2(max2(yhi01, yhi2), 12'sd63);
                 end
                 else begin
-                    // rectangle / pixel: corners (ax, ay) - (bx, by)
+                    // rectangle or pixel corners
                     xmin <= max2(ax, 12'sd0);
                     xmax <= min2(bx, 12'sd95);
                     ymin <= max2(ay, 12'sd0);
@@ -343,8 +337,8 @@ module Draw_Unit (
                     state <= FILL;
                 end
                 else begin
-                    // twice the area, and each edge's value at (xmin, ymin):
-                    // e = (x - xi)(yj - yi) - (y - yi)(xj - xi)
+                    // twice the area and each edge
+                    // edge value at (xmin, ymin)
                     ea0 <= by - ay; eb0 <= ax - bx;
                     ea1 <= cy - by; eb1 <= bx - cx;
                     ea2 <= ay - cy; eb2 <= cx - ax;
@@ -375,12 +369,12 @@ module Draw_Unit (
             end
             TDIV: if (div_done) begin
                 inv <= div_q;
-                // gradient numerators for depth (d) and clip (k)
+                // numerators for depth and clip
                 bph <= 1;
                 bmul(8, G1);
             end
             G1: begin
-                // per-pixel steps = numerator / area (times 2^30 / area, then >> 22)
+                // per-pixel steps = numerator / area
                 bph <= 2;
                 bmul(4, G2);
             end
@@ -401,7 +395,7 @@ module Draw_Unit (
                 state <= FILL;
             end
 
-            // batch of products through the one multiplier
+            // products through the one multiplier
             BMUL: begin
                 if (bc < bn) begin
                     ma <= opa;

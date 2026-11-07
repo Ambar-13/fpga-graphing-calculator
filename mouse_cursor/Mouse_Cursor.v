@@ -1,9 +1,7 @@
 `timescale 1ns / 1ps
 
-// The PS/2 mouse on the graph screen: x is 0-95, y is 0-63. off keeps the driver quiet while the
-// keyboard is in the USB port. Letting go of off sets the mouse up again.
-// Clicks are debounced; btn_event is high for one clock when any button is pressed or let go.
-// It also says whether a screen pixel is part of the cursor, and its colour. Runs at 100 MHz.
+// PS/2 mouse on the graph screen
+// off keeps the driver quiet
 
 module Mouse_Cursor (
     input clk,
@@ -26,13 +24,13 @@ module Mouse_Cursor (
     output reg [7:0] cursor_color = 0
 );
 
-    localparam SLOW = 2;                    // the pointer moves 2^2 times slower than the mouse
+    localparam SLOW = 2;                    // pointer is 4 times slower
     localparam DEBOUNCE = 400000;           // 4 ms
 
     wire [11:0] read_x, read_y;
     wire raw_left, raw_middle, raw_right;
 
-    // tell the mouse driver the limits once at the start
+    // set the mouse limits at start
     reg [11:0] setting = 0;
     reg setmax_x = 0, setmax_y = 0;
     reg [1:0] init = 0;
@@ -65,7 +63,7 @@ module Mouse_Cursor (
     assign pointer_x = read_x >> SLOW;
     assign pointer_y = read_y >> SLOW;
 
-    // debounce: after a change, a button is not looked at again for 4 ms
+    // debounce ignore a button for 4 ms
     reg [20:0] wait_l = 0, wait_m = 0, wait_r = 0;
     always @ (posedge clk) begin
         btn_event <= 0;
@@ -94,7 +92,7 @@ module Mouse_Cursor (
         end
     end
 
-    // the cursor: 4 x 5 pixels, 0 = see-through, 1 = outline, 2 = inside
+    // cursor 4 x 5, outline and inside
     localparam _ = 2'd0, O = 2'd1, I = 2'd2;
     wire [7:0] shape [0:4];
     assign shape[0] = {_, _, O, O};
@@ -109,7 +107,7 @@ module Mouse_Cursor (
     wire pressed = right_mouse_btn | middle_mouse_btn | left_mouse_btn;
     always @ (*) begin
         is_part_of_cursor = (cx < 4 && cy < 5 && part != _);
-        // black outline and white inside (the other way round while a button is held)
+        // black and white, swapped while pressed
         cursor_color = (pressed == (part == I)) ? 8'h00 : 8'hFF;
     end
 

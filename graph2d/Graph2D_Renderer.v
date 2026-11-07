@@ -1,14 +1,12 @@
 `timescale 1ns / 1ps
 
-// Draws one full picture, back to front:
-// clear, grid, axes, labels, curves, derivative, tangent, markers, text
-// It works on every third clock: the value -> pixel converter takes two clocks, and those
-// happen in between, so it keeps up with the 50 MHz clock.
+// draws one full picture, back to front
+// runs every third clock
 
 module Graph2D_Renderer (
     input clk,
     input start,
-    // settings (Graph2D_Mode keeps these steady while busy)
+    // settings, steady while busy
     input signed [31:0] cx,
     input signed [31:0] cy,
     input [4:0] pw_shift,
@@ -42,7 +40,7 @@ module Graph2D_Renderer (
     output done
 );
 
-    // colours: {hue, shade} numbers of the shared palette (calc/model/make_mem.py)
+    // colours are palette numbers, hue and shade
     localparam WHITE  = 8'hFF;
     localparam GRID   = 8'hFC;       // grey
     localparam BLACK  = 8'h00;
@@ -56,9 +54,8 @@ module Graph2D_Renderer (
     // drawing unit commands
     localparam CMD_CLEAR = 3'd0, CMD_PIXEL = 3'd1, CMD_LINE = 3'd2, CMD_RECT = 3'd4, CMD_FLIP = 3'd6;
 
-    localparam MIN_TICK_PX = 16;     // min pixels between ticks; grid lines go twice as close
+    localparam MIN_TICK_PX = 16;     // min pixels between ticks
 
-    // states
     localparam IDLE = 0, AXES = 1, CLEAR = 2, STEP = 3, XFLOOR_START = 4, XFLOOR_WAIT = 5,
                XGRID = 6, YFLOOR_START = 7, YFLOOR_WAIT = 8, YGRID = 9, AXIS_Y = 10, AXIS_X = 11,
                XTICK = 12, XLABEL_START = 13, XLABEL_WAIT = 14, XNEXT = 15, YTICK = 16,
@@ -73,8 +70,8 @@ module Graph2D_Renderer (
     reg [5:0] next_state;
 
     reg [1:0] ph = 0;
-    wire ce = (ph == 2);                // high on the clocks this machine works on
-    reg start_q = 0;                    // a start that came on a clock in between
+    wire ce = (ph == 2);                // clocks this machine works on
+    reg start_q = 0;                    // start arriving between those clocks
     always @ (posedge clk) begin
         ph <= ce ? 2'd0 : ph + 1;
         start_q <= ce ? 1'b0 : (start_q | start);
@@ -85,25 +82,25 @@ module Graph2D_Renderer (
     assign done = (state == FINISH) && ce;
 
     // loop counters and saved values
-    reg signed [11:0] ax_col = 0, ax_row = 0;     // where the axes are (may be off screen)
-    reg [6:0] cc = 0;                             // column
-    reg [4:0] step_idx = 0;                       // which tick step
-    reg signed [31:0] step = 0;                   // tick step
+    reg signed [11:0] ax_col = 0, ax_row = 0;     // where the axes are
+    reg [6:0] cc = 0;
+    reg [4:0] step_idx = 0;
+    reg signed [31:0] step = 0;
     reg signed [31:0] xt0 = 0, yt0 = 0;           // first tick in x and in y
-    reg signed [31:0] t = 0;                      // tick being drawn
+    reg signed [31:0] t = 0;
     reg signed [11:0] label_min = 0;              // x labels must start after this
     reg [2:0] cv_slot = 0;                        // 0..2 = f1..f3, 3 = derivative
-    reg [1:0] pass = 0;                           // each curve is drawn 3 times so it is 2 pixels wide
+    reg [1:0] pass = 0;                           // drawn 3 times, 2 pixels wide
     reg prev_ok = 0;                              // curve existed in the last column
     reg signed [11:0] prev_row = 0;               // and its row
     reg signed [11:0] tan_ra = 0;                 // tangent row at the left edge
-    reg [4:0] mi = 0;                             // marker number
+    reg [4:0] mi = 0;
     reg signed [11:0] mcol = 0, mrow = 0;         // marker position
 
     assign smp_raddr = cc;
     assign mk_rd = mi;
 
-    // the visible range (the view does not change while drawing, so these are kept in registers)
+    // visible range, kept in registers
     reg signed [31:0] pixel = 0, x_min = 0, x_max = 0, y_min = 0, y_max = 0, min_step = 0;
     always @ (posedge clk) begin
         pixel <= 32'd1 << pw_shift;
@@ -120,7 +117,7 @@ module Graph2D_Renderer (
     wire sample_ok = sample[32];
     wire signed [31:0] sample_v = sample[31:0];
 
-    // tangent: y = trace_y + slope * (x - trace_x), worked out early for both edges
+    // tangent rows at both edges
     reg signed [32:0] tan_dl = 0, tan_dr = 0;
     reg signed [64:0] tan_ml = 0, tan_mr = 0;
     always @ (posedge clk) begin
@@ -137,8 +134,7 @@ module Graph2D_Renderer (
     wire tan_far_up = (tan_rise > 1073741824) || (tan_wrap && !tan_sum[33]);     // far above the screen
     wire tan_far_down = (tan_rise < -1073741824) || (tan_wrap && tan_sum[33]);   // far below
 
-    // one shared value -> pixel converter, in two steps (each state picks what goes in):
-    // first the distance from the centre of the view, then shifted and clamped to a pixel
+    // value to pixel converter, two steps
     reg signed [31:0] cv_x, cv_y;
     always @ (*) begin
         cv_x = t;
@@ -170,51 +166,51 @@ module Graph2D_Renderer (
     wire ax_col_on = (ax_col >= 0) && (ax_col <= 95);
     wire ax_row_on = (ax_row >= 0) && (ax_row <= 63);
 
-    // x labels go just under the x axis, but stay on the screen
+    // x labels under the axis, on screen
     wire signed [11:0] xl_row = (ax_row < -1) ? 1 :
                                 (ax_row > 54) ? ((ax_row <= 63) ? ax_row - 8 : 56) :
                                 ax_row + 2;
-    // y labels go right of the y axis, or left of it near the right edge
+    // y labels beside the axis
     wire signed [11:0] yl_x = (ax_col > 70) ? ((ax_col > 95) ? 95 : ax_col - 2) :
                                               ((ax_col < -2) ? 1 : ax_col + 2);
 
-    // is there a tick here that needs a mark and a label?
+    // does this tick need a label?
     wire xtick_here = (t != 0) && col_on;
     wire ytick_here = (t != 0) && (row_w >= 3) && (row_w <= 59);
 
-    // tick step: 0.01, 0.02, 0.05, 0.1, ... 5000 (Q16.16)
+    // tick steps, 0.01 to 5000
     reg [31:0] step_value;
     always @ (*) begin
         case (step_idx)
-            0:  step_value = 655;          // 0.01
-            1:  step_value = 1311;         // 0.02
-            2:  step_value = 3277;         // 0.05
-            3:  step_value = 6554;         // 0.1
-            4:  step_value = 13107;        // 0.2
-            5:  step_value = 32768;        // 0.5
-            6:  step_value = 65536;        // 1
-            7:  step_value = 131072;       // 2
-            8:  step_value = 327680;       // 5
-            9:  step_value = 655360;       // 10
-            10: step_value = 1310720;      // 20
-            11: step_value = 3276800;      // 50
-            12: step_value = 6553600;      // 100
-            13: step_value = 13107200;     // 200
-            14: step_value = 32768000;     // 500
-            15: step_value = 65536000;     // 1000
-            16: step_value = 131072000;    // 2000
-            default: step_value = 327680000;   // 5000
+            0:  step_value = 655;
+            1:  step_value = 1311;
+            2:  step_value = 3277;
+            3:  step_value = 6554;
+            4:  step_value = 13107;
+            5:  step_value = 32768;
+            6:  step_value = 65536;
+            7:  step_value = 131072;
+            8:  step_value = 327680;
+            9:  step_value = 655360;
+            10: step_value = 1310720;
+            11: step_value = 3276800;
+            12: step_value = 6553600;
+            13: step_value = 13107200;
+            14: step_value = 32768000;
+            15: step_value = 65536000;
+            16: step_value = 131072000;
+            default: step_value = 327680000;
         endcase
     end
-    // the smallest step that is at least MIN_TICK_PX pixels
+    // smallest step of MIN_TICK_PX or more
     wire step_ok = (step_idx == 17) || (step_value >= min_step);
 
     // curves
     wire curve_exists = ((cv_slot < 3) && slot_used[cv_slot]) ||
                         ((cv_slot == 3) && tangent_on && slot_used[trace_slot]);
     wire signed [11:0] r = (row_w < -2) ? -2 : (row_w > 65) ? 65 : row_w;
-    wire dash_gap = (cv_slot == 3) && cc[2];            // derivative: 4 columns on, 4 off
-    // a jump from above the screen to below it (or back) is not joined (1/x, tan x)
+    wire dash_gap = (cv_slot == 3) && cc[2];            // derivative 4 columns on, 4 off
+    // no joining across a jump
     wire jump = ((r < 0) && (prev_row > 63)) || ((r > 63) && (prev_row < 0));
     wire curve_draw = sample_ok && !dash_gap && (prev_ok ? !jump : (r >= 0 && r <= 63));
     wire [7:0] curve_colour = (cv_slot == 0) ? RED : (cv_slot == 1) ? BLUE :
@@ -227,13 +223,13 @@ module Graph2D_Renderer (
     wire is_cross = (mk_type == 3);
     wire tan_show = tangent_on && trace_valid && slope_valid;
     wire signed [11:0] tan_row = tan_far_up ? -2048 : tan_far_down ? 2047 : row_w;
-    // so steep that an end hit the row limit: the two ends no longer give the real line, and on this
-    // screen it looks straight up and down anyway, so draw that through the trace point if it is in view
+    // too steep ends hit the limit
+    // draw it upright through the trace
     wire tan_steep = (tan_ra <= -2047) || (tan_ra >= 2047) || (tan_row <= -2047) || (tan_row >= 2047);
     wire trace_seen = (trace_y >= y_min) && (trace_y <= y_max);
 
     // what to draw in each state
-    reg want;                                   // 1 if this state has something to draw
+    reg want;                                   // this state has something to draw
     reg [2:0] r_cmd;
     reg signed [11:0] r_x0, r_y0, r_x1, r_y1;
     reg [7:0] r_colour;
@@ -270,7 +266,7 @@ module Graph2D_Renderer (
                 want = (t <= y_max) && ytick_here && ax_col_on;
                 r_x0 = ax_col - 1; r_y0 = row_w; r_x1 = ax_col + 1; r_y1 = row_w;
             end
-            CURVE_DRAW: begin                   // join to the last column (or one pixel)
+            CURVE_DRAW: begin                   // join to the last column
                 want = curve_draw;
                 r_cmd = prev_ok ? CMD_LINE : CMD_PIXEL;
                 r_x0 = (prev_ok ? cc - 1 : cc) + right_one; r_y0 = (prev_ok ? prev_row : r) + down_one;
@@ -306,9 +302,9 @@ module Graph2D_Renderer (
         endcase
     end
 
-    // send the command when the drawing unit is free
+    // send when the drawing unit is free
     wire r_go = want && !draw_busy;
-    // "stay here": we have something to draw but the drawing unit is busy
+    // something to draw, drawing unit busy
     wire hold = want && draw_busy;
 
     // text printer
@@ -374,7 +370,7 @@ module Graph2D_Renderer (
         .busy(pr_busy), .done(pr_done)
         );
 
-    // the drawing unit listens to the printer while it is busy, otherwise to us
+    // drawing unit follows printer, else us
     assign draw_start  = (pr_busy ? pr_draw_start : r_go) && ce;
     assign draw_cmd    = pr_busy ? pr_cmd : r_cmd;
     assign draw_x0     = pr_busy ? pr_x0 : r_x0;
@@ -393,7 +389,6 @@ module Graph2D_Renderer (
         .done(floor_done), .tick(floor_tick)
         );
 
-    // next state logic
     always @ (*) begin
         case (state)
             IDLE:          next_state = go ? AXES : IDLE;
@@ -410,9 +405,9 @@ module Graph2D_Renderer (
             AXIS_X:        next_state = hold ? AXIS_X : XTICK;
             XTICK: begin
                 if (t > x_max)
-                    next_state = YTICK;                 // all x ticks done
+                    next_state = YTICK;
                 else if (!xtick_here)
-                    next_state = XNEXT;                 // nothing here
+                    next_state = XNEXT;
                 else
                     next_state = hold ? XTICK : XLABEL_START;
             end
@@ -421,7 +416,7 @@ module Graph2D_Renderer (
             XNEXT:         next_state = XTICK;
             YTICK: begin
                 if (t > y_max)
-                    next_state = CURVE_PICK;            // all y ticks done
+                    next_state = CURVE_PICK;
                 else if (!ytick_here)
                     next_state = YNEXT;
                 else
@@ -432,7 +427,7 @@ module Graph2D_Renderer (
             YNEXT:         next_state = YTICK;
             CURVE_PICK: begin
                 if (cv_slot == 4)
-                    next_state = TAN_LEFT;              // all curves done
+                    next_state = TAN_LEFT;
                 else
                     next_state = curve_exists ? CURVE_READ : CURVE_PICK;
             end
@@ -444,7 +439,7 @@ module Graph2D_Renderer (
             TAN_RIGHT:     next_state = hold ? TAN_RIGHT : MARK_DOT;
             MARK_DOT: begin
                 if (mi == mk_count)
-                    next_state = TRACE_H;               // all markers done
+                    next_state = TRACE_H;
                 else if (hold)
                     next_state = MARK_DOT;
                 else
@@ -522,14 +517,14 @@ module Graph2D_Renderer (
                     t <= t + (step >>> 1);
             end
 
-            AXIS_X: begin                       // get ready for the x labels
+            AXIS_X: begin
                 t <= xt0;
-                label_min <= 1;                 // a number cut off by the left edge is left out
+                label_min <= 1;                 // skip a number cut by edge
             end
 
             XTICK: begin
                 if (t > x_max)
-                    t <= yt0;                   // get ready for the y labels
+                    t <= yt0;
             end
 
             XLABEL_WAIT: begin

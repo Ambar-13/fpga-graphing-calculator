@@ -1,8 +1,8 @@
 `timescale 1ns/1ps
 `include "Editor_Defs.vh"
 
-// Receives the PS/2 scan codes produced by the Basys 3 USB host.
-// Num Lock starts OFF so shared keypad/arrow codes navigate by default.
+// reads PS/2 codes from the USB host
+// Num Lock starts off
 module Keyboard_Input(
     input clk,
     input reset,
@@ -11,7 +11,7 @@ module Keyboard_Input(
     output reg key_valid = 0,
     output reg [7:0] key_code = 0,
     output reg [7:0] last_scan = 0,
-    output reg [3:0] arrows = 0,        // held down: {up, down, left, right}
+    output reg [3:0] arrows = 0,        // held down {up, down, left, right}
     output reg fault = 0
 );
 
@@ -39,9 +39,9 @@ module Keyboard_Input(
     wire shifted = shift_l | shift_r;
     reg [7:0] decoded;
 
-    // function names can be typed: keep the last two letters, a whole name becomes its key.
-    // an h straight after sin, cos or tan swaps it for sinh, cosh or tanh.
-    reg [7:0] l1 = 0, l2 = 0;
+    // typed names become function keys
+    // h after sin makes sinh
+    reg [7:0] l1 = 0, l2 = 0;           // last two scan codes
     reg [7:0] last_fn = 0;
     reg [7:0] held = 0;
     reg [7:0] name;
@@ -57,7 +57,7 @@ module Keyboard_Input(
         endcase
     end
 
-    // Translate scan codes into editor commands or characters.
+    // scan codes to editor keys
     always @* begin
         decoded = 0;
 
@@ -76,7 +76,7 @@ module Keyboard_Input(
             endcase
         end else begin
             case (byte_data)
-                // Top-row numbers.
+                // top-row numbers
                 8'h16: decoded = "1";
                 8'h1E: decoded = "2";
                 8'h26: decoded = "3";
@@ -88,7 +88,7 @@ module Keyboard_Input(
                 8'h46: decoded = shifted ? "(" : "9";
                 8'h45: decoded = shifted ? ")" : "0";
 
-                // Operators and variables.
+                // operators and variables
                 8'h4E: decoded = "-";
                 8'h55: decoded = shifted ? "+" : "=";
                 8'h49: decoded = ".";
@@ -96,16 +96,16 @@ module Keyboard_Input(
                 8'h22: decoded = "x";
                 8'h35: decoded = "y";
                 8'h1A: decoded = "z";
-                8'h24: decoded = 8'h8C;  // E: e constant.
-                8'h4D: decoded = 8'h8B;  // P: pi constant.
+                8'h24: decoded = 8'h8C;  // E e constant
+                8'h4D: decoded = 8'h8B;  // P pi constant
 
-                // Editing commands.
+                // editing commands
                 8'h66: decoded = ctrl ? `CLEAR : `BACK;
                 8'h5A: decoded = `ENTER;
                 8'h0D: decoded = `TAB;
                 8'h76: decoded = `ESC;
 
-                // F1 to F7 select equation slots.
+                // F1 to F7 select equation slots
                 8'h05: decoded = 8'hB0;
                 8'h06: decoded = 8'hB1;
                 8'h04: decoded = 8'hB2;
@@ -114,15 +114,15 @@ module Keyboard_Input(
                 8'h0B: decoded = 8'hB5;
                 8'h83: decoded = 8'hB6;
 
-                // F8 selects the next toolbar page.
+                // F8 selects the next toolbar page
                 8'h0A: decoded = 8'hC0;
 
-                // Numeric keypad operators.
+                // numeric keypad operators
                 8'h79: decoded = "+";
                 8'h7B: decoded = "-";
                 8'h7C: decoded = "*";
 
-                // Shared keypad/navigation codes.
+                // shared keypad/navigation codes
                 8'h70: decoded = numlock ? "0" : `HOME;
                 8'h69: decoded = numlock ? "1" : `ENDKEY;
                 8'h72: decoded = numlock ? "2" : `DOWN;
@@ -141,11 +141,11 @@ module Keyboard_Input(
     end
 
     always @(posedge clk) begin
-        // Synchronize the asynchronous keyboard inputs.
+        // synchronize the asynchronous keyboard inputs
         cs <= {cs[1:0], PS2Clk};
         ds <= {ds[1:0], PS2Data};
 
-        // Filter short glitches on the keyboard clock.
+        // filter short glitches on the keyboard clock
         filter <= {filter[6:0], cs[2]};
 
         if (&filter)
@@ -155,7 +155,7 @@ module Keyboard_Input(
 
         old_clk <= stable_clk;
 
-        // These outputs are one-cycle pulses.
+        // these outputs are one-cycle pulses
         byte_valid <= 0;
         key_valid <= 0;
 
@@ -175,9 +175,9 @@ module Keyboard_Input(
             ctrl <= 0;
             numlock <= 0;
             fault <= 0;
-            arrows <= 0;                // an arrow held while the keyboard is pulled out must not stick
+            arrows <= 0;                // no stuck arrow after unplugging
         end else begin
-            // Timeout applies only to an incomplete received byte.
+            // timeout only on an unfinished byte
             if (bit_count != 0)
                 timeout <= timeout + 1'b1;
 
@@ -189,12 +189,12 @@ module Keyboard_Input(
                 released <= 0;
             end
 
-            // Sample one bit on each keyboard-clock falling edge.
+            // one bit per falling clock edge
             if (old_clk && !stable_clk) begin
                 timeout <= 0;
 
                 if (bit_count == 0) begin
-                    // Start bit must be LOW.
+                    // start bit must be LOW
                     if (!ds[2]) begin
                         frame[0] <= 0;
                         bit_count <= 1;
@@ -202,7 +202,7 @@ module Keyboard_Input(
                 end else if (bit_count == 10) begin
                     bit_count <= 0;
 
-                    // Check stop bit and odd parity.
+                    // check stop bit and odd parity
                     if (ds[2] && (^frame[9:1])) begin
                         byte_data <= frame[8:1];
                         last_scan <= frame[8:1];
@@ -216,7 +216,7 @@ module Keyboard_Input(
                 end
             end
 
-            // Process each complete byte.
+            // process each complete byte
             if (byte_valid) begin
                 if (byte_data == 8'hE0) begin
                     extended <= 1;
@@ -248,7 +248,7 @@ module Keyboard_Input(
                             key_valid <= 1;
                         end
                         else if (byte_data == 8'h33 && last_fn >= 8'h80 && last_fn <= 8'h82) begin
-                            key_code <= `BACK;              // takes the empty sin( back out
+                            key_code <= `BACK;              // takes the empty sin( out
                             key_valid <= 1;
                             held <= last_fn + 8'd3;
                         end
